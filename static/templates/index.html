@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1F6B57">
+    <meta name="description" content="SplitLedger — Track shared group expenses and settle up with ease.">
+    <title>SplitLedger — Group Expense Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<noscript><p style="text-align:center;padding:2rem;font-family:sans-serif;">Please enable JavaScript to use SplitLedger.</p></noscript>
+
+<!-- ══════════════════════════════════════════════════════════
+     SIDEBAR — desktop fixed, mobile drawer
+══════════════════════════════════════════════════════════ -->
+<aside class="sidebar" id="sidebar" role="navigation" aria-label="Main navigation">
+
+    <!-- Close button (mobile only) -->
+    <button class="sidebar-close-btn"
+            onclick="closeSidebar()"
+            aria-label="Close menu">✕</button>
+
+    <!-- Logo / Brand -->
+    <div class="sidebar-logo">
+        <div class="sidebar-logo-mark" aria-hidden="true">S</div>
+        <span class="sidebar-logo-text">SplitLedger</span>
+    </div>
+
+    <!-- Primary nav -->
+    <nav class="sidebar-nav" aria-label="Pages">
+        <a href="#" class="nav-item nav-item-active" onclick="closeSidebarOnMobile()" aria-current="page">
+            <span class="nav-icon" aria-hidden="true">▣</span> Overview
+        </a>
+        <a href="#activity-panel" class="nav-item" onclick="closeSidebarOnMobile()">
+            <span class="nav-icon" aria-hidden="true">≡</span> Expenses
+        </a>
+        <a href="#settle-panel" class="nav-item" onclick="closeSidebarOnMobile()">
+            <span class="nav-icon" aria-hidden="true">⇄</span> Settle up
+        </a>
+        <a href="#members-panel" class="nav-item" onclick="closeSidebarOnMobile()">
+            <span class="nav-icon" aria-hidden="true">◎</span> Members
+        </a>
+        <!-- Export CSV — wired by app.js via id -->
+        <button id="btnExportCSV" class="nav-item" title="Export group expenses as CSV"
+                onclick="closeSidebarOnMobile()">
+            <span class="nav-icon" aria-hidden="true">↓</span> Export CSV
+        </button>
+    </nav>
+
+    <!-- Quick actions -->
+    <div class="sidebar-quick" role="group" aria-label="Quick actions">
+        <button id="btnAddMember" class="sidebar-action-btn" title="Add a new member to this group">
+            <span aria-hidden="true">＋</span> Add member
+        </button>
+        <button onclick="window.print()" class="sidebar-action-btn" title="Print this page">
+            <span aria-hidden="true">⎙</span> Print
+        </button>
+    </div>
+
+    <!-- Your groups -->
+    <div class="sidebar-groups">
+        <span class="sidebar-section-label">Your groups</span>
+
+        <!-- groupSelect: used by app.js to track active group — hidden visually -->
+        <select id="groupSelect" class="sr-only" aria-label="Select group"></select>
+
+        <!-- Visual group list — synced with groupSelect by bridge script -->
+        <ul id="sidebarGroupList" class="sidebar-group-list" role="listbox" aria-label="Groups"></ul>
+
+        <!-- New Group — wired by app.js via id -->
+        <button id="btnNewGroup" class="sidebar-new-group-btn" title="Create a new group"
+                aria-haspopup="dialog">
+            <span aria-hidden="true">＋</span> New group
+        </button>
+    </div>
+
+    <!-- Footer — Reset -->
+    <div class="sidebar-footer">
+        <button id="btnReset" class="sidebar-action-btn sidebar-action-danger"
+                title="Reset or clear data" aria-haspopup="dialog">
+            <span aria-hidden="true">↺</span> Reset data
+        </button>
+    </div>
+
+</aside>
+
+<!-- Sidebar overlay (mobile backdrop) -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()" aria-hidden="true"></div>
+
+<!-- ══════════════════════════════════════════════════════════
+     MOBILE TOP BAR — hidden on desktop
+══════════════════════════════════════════════════════════ -->
+<header class="mobile-topbar" role="banner">
+    <div class="mobile-topbar-brand">
+        <span class="mobile-brand-icon" aria-hidden="true">💸</span>
+        <span class="mobile-brand-name">SplitLedger</span>
+    </div>
+    <button class="mobile-menu-btn" onclick="openSidebar()" aria-label="Open navigation menu"
+            aria-controls="sidebar" aria-expanded="false">☰</button>
+</header>
+
+<!-- ══════════════════════════════════════════════════════════
+     MAIN CONTENT AREA
+══════════════════════════════════════════════════════════ -->
+<div class="main-wrapper">
+
+    <!-- ── Main Header ──────────────────────────────────── -->
+    <div class="main-header">
+        <div class="main-header-left">
+            <h1 id="mainGroupTitle" class="main-group-title">Group Expenses</h1>
+            <div class="main-header-meta">
+                <!-- Member avatar row (populated by bridge script) -->
+                <div id="headerAvatarRow" class="header-avatar-row" aria-hidden="true"></div>
+                <span class="main-group-meta">
+                    <span id="memberCount" class="member-count-text">0</span> members
+                </span>
+            </div>
+        </div>
+        <div class="main-header-right">
+            <!-- Desktop "Add Expense" button — triggers fabAddExpense via bridge script -->
+            <button id="btnHeaderAddExpense" class="btn-primary-header">
+                ＋ Add Expense
+            </button>
+        </div>
+    </div>
+
+    <!-- ── Summary Cards ────────────────────────────────── -->
+    <div class="summary-row" role="region" aria-label="Summary">
+
+        <div class="summary-card">
+            <span class="summary-label">Total Spent</span>
+            <!-- id="totalSpend" updated by app.js syncWithEngine() -->
+            <strong id="totalSpend" class="summary-value">₹0.00</strong>
+        </div>
+
+        <div class="summary-card">
+            <span class="summary-label">Members</span>
+            <!-- id="summaryMemberCount" mirrored from #memberCount by bridge script -->
+            <strong id="summaryMemberCount" class="summary-value">0</strong>
+        </div>
+
+        <div class="summary-card summary-card-green">
+            <span class="summary-label">Settlement status</span>
+            <!-- id="settlementStatus" updated by bridge script -->
+            <strong id="settlementStatus" class="summary-value">—</strong>
+        </div>
+
+    </div>
+
+    <!-- ── Two-Panel Content Row ────────────────────────── -->
+    <div class="panels-row">
+
+        <!-- Activity / Expenses Panel -->
+        <section class="panel" id="activity-panel" aria-labelledby="activity-title">
+            <div class="panel-header">
+                <h2 id="activity-title" class="panel-title">Activity</h2>
+                <!-- Filter bar -->
+                <div class="filter-bar" role="group" aria-label="Filter expenses">
+                    <div class="filter-pill-wrap">
+                        <span class="filter-label" aria-hidden="true">👤</span>
+                        <select id="filterPayer" aria-label="Filter by payer">
+                            <option value="ALL">All Payers</option>
+                        </select>
+                    </div>
+                    <div class="filter-pill-wrap">
+                        <span class="filter-label" aria-hidden="true">🏷️</span>
+                        <select id="filterCategory" aria-label="Filter by category">
+                            <option value="ALL">All Categories</option>
+                            <option value="Food">🍕 Food &amp; Dining</option>
+                            <option value="Travel">🚗 Travel &amp; Fuel</option>
+                            <option value="Stay">🏠 Stay &amp; Rent</option>
+                            <option value="Utilities">💡 Utilities</option>
+                            <option value="Other">📦 Other</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Column headers (desktop table-style) -->
+            <div class="expense-col-headers" aria-hidden="true">
+                <span class="col-h-expense">Expense</span>
+                <span class="col-h-paidby">Paid by</span>
+                <span class="col-h-amount">Amount</span>
+                <span class="col-h-action"></span>
+            </div>
+
+            <!-- Expense list — populated by app.js renderExpenses() -->
+            <div id="expenseList" class="expense-list" role="list">
+                <p class="empty-msg">No expenses yet — click <strong>＋ Add Expense</strong> to get started!</p>
+            </div>
+        </section>
+
+        <!-- Settle Up Panel -->
+        <section class="panel panel-settle" id="settle-panel" aria-labelledby="settle-title">
+            <div class="panel-header">
+                <h2 id="settle-title" class="panel-title">Settle up</h2>
+            </div>
+            <!-- Settlement list — populated by app.js syncWithEngine() -->
+            <div id="settlementList" class="settlement-list" role="list">
+                <p class="empty-msg">🎉 All settled up!</p>
+            </div>
+        </section>
+
+    </div><!-- /.panels-row -->
+
+    <!-- ── Members Panel ────────────────────────────────── -->
+    <section class="panel members-panel" id="members-panel" aria-labelledby="members-title">
+        <div class="panel-header">
+            <h2 id="members-title" class="panel-title">Who's In &amp; What They Owe</h2>
+        </div>
+        <!-- Member list — populated by app.js syncWithEngine() -->
+        <div id="memberList" class="member-list" role="list">
+            <p class="empty-msg">No members yet.</p>
+        </div>
+    </section>
+
+</div><!-- /.main-wrapper -->
+
+
+<!-- ══════════════════════════════════════════════════════════
+     FAB — mobile floating action button (hidden on desktop)
+══════════════════════════════════════════════════════════ -->
+<button id="fabAddExpense" class="fab" aria-label="Add a new expense" title="Add expense">
+    <span class="fab-icon" aria-hidden="true">＋</span>
+    <span class="fab-label">Add Expense</span>
+</button>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: New Group
+══════════════════════════════════════════════════════════ -->
+<div id="newGroupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ngModalTitle">
+    <div class="sheet">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+            <div>
+                <p class="sheet-eyebrow">Let's go!</p>
+                <h3 id="ngModalTitle" class="sheet-title">Create a New Group</h3>
+            </div>
+            <button class="close-btn close-modal" data-target="newGroupModal" aria-label="Close">✕</button>
+        </div>
+
+        <form id="newGroupForm" novalidate>
+
+            <div class="field-block">
+                <label class="field-label" for="ngGroupName">Group Name</label>
+                <input type="text" id="ngGroupName" class="field-input"
+                       placeholder="e.g., Goa Trip 2026 🌴"
+                       required maxlength="40" autocomplete="off">
+            </div>
+
+            <div class="field-block">
+                <label class="field-label">Pick an Icon</label>
+                <div class="emoji-grid" id="emojiPicker" role="group" aria-label="Group icon">
+                    <button type="button" class="emoji-tile active" data-emoji="✈️" aria-pressed="true">✈️</button>
+                    <button type="button" class="emoji-tile" data-emoji="🏠" aria-pressed="false">🏠</button>
+                    <button type="button" class="emoji-tile" data-emoji="🍕" aria-pressed="false">🍕</button>
+                    <button type="button" class="emoji-tile" data-emoji="🎉" aria-pressed="false">🎉</button>
+                    <button type="button" class="emoji-tile" data-emoji="🏕️" aria-pressed="false">🏕️</button>
+                    <button type="button" class="emoji-tile" data-emoji="🚗" aria-pressed="false">🚗</button>
+                    <button type="button" class="emoji-tile" data-emoji="💼" aria-pressed="false">💼</button>
+                    <button type="button" class="emoji-tile" data-emoji="🎓" aria-pressed="false">🎓</button>
+                    <button type="button" class="emoji-tile" data-emoji="🏖️" aria-pressed="false">🏖️</button>
+                    <button type="button" class="emoji-tile" data-emoji="🎮" aria-pressed="false">🎮</button>
+                    <button type="button" class="emoji-tile" data-emoji="🏋️" aria-pressed="false">🏋️</button>
+                    <button type="button" class="emoji-tile" data-emoji="🎵" aria-pressed="false">🎵</button>
+                </div>
+            </div>
+
+            <div class="field-block">
+                <div class="members-header">
+                    <label class="field-label" style="margin-bottom:0;">
+                        Members <span id="ngMemberCount" class="pill-count">0</span>
+                    </label>
+                    <button type="button" id="ngAddMemberBtn" class="btn-ghost-primary">＋ Add</button>
+                </div>
+                <div id="ngMemberList" class="chip-row"></div>
+                <div id="ngAddRow" class="inline-add hidden">
+                    <input type="text" id="ngMemberInput" class="field-input"
+                           placeholder="Name…" maxlength="30" autocomplete="off">
+                    <button type="button" id="ngConfirmMember" class="btn-confirm">Add</button>
+                </div>
+                <p id="ngMembersError" class="field-error" role="alert"></p>
+            </div>
+
+            <button type="submit" class="btn-submit">🚀 Create Group</button>
+        </form>
+    </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: Add Member
+══════════════════════════════════════════════════════════ -->
+<div id="addMemberModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="amModalTitle">
+    <div class="sheet">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+            <div>
+                <p class="sheet-eyebrow">Growing the squad!</p>
+                <h3 id="amModalTitle" class="sheet-title">Add a New Member</h3>
+            </div>
+            <button class="close-btn close-modal" data-target="addMemberModal" aria-label="Close">✕</button>
+        </div>
+
+        <form id="addMemberForm" novalidate>
+
+            <div class="field-block">
+                <label class="field-label" for="amName">Member Name</label>
+                <input type="text" id="amName" class="field-input"
+                       placeholder="e.g., Rahul" required maxlength="30" autocomplete="off">
+                <p id="amNameError" class="field-error" role="alert"></p>
+            </div>
+
+            <!-- Step 2: Has this person already paid? -->
+            <div class="contrib-question">
+                <p class="contrib-q-label">
+                    Has <strong id="amNamePreview">this person</strong> already paid for something?
+                </p>
+                <p class="contrib-q-sub">
+                    e.g. paid at a different shop, gave cash, booked tickets before joining
+                </p>
+                <div class="contrib-toggle-row">
+                    <button type="button" class="contrib-opt active" id="amOptNo" data-val="no">
+                        <span class="contrib-opt-icon">🙅</span>
+                        <span>Nope, ₹0 so far</span>
+                    </button>
+                    <button type="button" class="contrib-opt" id="amOptYes" data-val="yes">
+                        <span class="contrib-opt-icon">💰</span>
+                        <span>Yes, they paid!</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 3: Contribution details (shown when "Yes they paid") -->
+            <div id="amContribSection" class="am-contrib-section hidden">
+                <div class="am-contrib-card">
+                    <div class="field-block">
+                        <label class="field-label" for="amContribDesc">What did they pay for?</label>
+                        <input type="text" id="amContribDesc" class="field-input"
+                               placeholder="e.g., Petrol, Hotel deposit…"
+                               autocomplete="off" maxlength="60">
+                    </div>
+                    <div class="row-2">
+                        <div class="field-block">
+                            <label class="field-label" for="amContribAmt">Amount (₹)</label>
+                            <input type="number" id="amContribAmt" class="field-input"
+                                   step="0.01" min="0.01" placeholder="0.00">
+                        </div>
+                        <div class="field-block">
+                            <label class="field-label" for="amContribCat">Category</label>
+                            <select id="amContribCat" class="field-input">
+                                <option value="Food">🍕 Food &amp; Dining</option>
+                                <option value="Travel">🚗 Travel &amp; Fuel</option>
+                                <option value="Stay">🏠 Stay &amp; Rent</option>
+                                <option value="Utilities">💡 Utilities</option>
+                                <option value="Other">📦 Other</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field-block">
+                        <label class="field-label">Split this among…</label>
+                        <div class="contrib-split-opts">
+                            <button type="button" class="contrib-split-btn active" id="amSplitAll">
+                                👥 Everyone in the group
+                            </button>
+                            <button type="button" class="contrib-split-btn" id="amSplitCustom">
+                                ✏️ Custom (choose members)
+                            </button>
+                        </div>
+                    </div>
+                    <div id="amCustomSplitList" class="am-custom-split hidden"></div>
+                    <p id="amContribError" class="field-error" role="alert"></p>
+                </div>
+            </div>
+
+            <!-- Step 4: Share existing group total? -->
+            <div id="amShareTotalSection" class="hidden">
+                <div class="contrib-question">
+                    <p class="contrib-q-label">
+                        📊 Should <strong id="amNamePreview2">this person</strong> also split the group's past expenses?
+                    </p>
+                    <p class="contrib-q-sub">
+                        Group total so far: <strong id="amGroupTotalDisplay">₹0</strong> —
+                        their fair share would be <strong id="amShareAmtDisplay">₹0</strong>
+                    </p>
+                    <div class="contrib-toggle-row">
+                        <button type="button" class="contrib-opt active" id="amShareNo" data-val="no">
+                            <span class="contrib-opt-icon">🆕</span>
+                            <span>Fresh start</span>
+                        </button>
+                        <button type="button" class="contrib-opt" id="amShareYes" data-val="yes">
+                            <span class="contrib-opt-icon">📊</span>
+                            <span>Yes, include them</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="btn-submit" id="amSubmitBtn">👤 Add Member</button>
+        </form>
+    </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: Reset / Fresh Start
+══════════════════════════════════════════════════════════ -->
+<div id="resetModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+    <div class="sheet">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+            <div>
+                <p class="sheet-eyebrow" style="color:var(--coral);">⚠️ Careful!</p>
+                <h3 id="resetModalTitle" class="sheet-title">Fresh Start</h3>
+            </div>
+            <button class="close-btn close-modal" data-target="resetModal" aria-label="Close">✕</button>
+        </div>
+
+        <p class="reset-subtitle">Choose what to clear. This cannot be undone.</p>
+
+        <div class="reset-options" role="group" aria-label="Reset options">
+
+            <button class="reset-option-card" id="resetOptExpenses">
+                <span class="reset-opt-icon">🧹</span>
+                <div class="reset-opt-body">
+                    <strong>Clear Expenses Only</strong>
+                    <span>Wipes all expenses &amp; settlements. Members stay.</span>
+                </div>
+                <span class="reset-opt-arrow" aria-hidden="true">›</span>
+            </button>
+
+            <button class="reset-option-card" id="resetOptGroup">
+                <span class="reset-opt-icon">🗂️</span>
+                <div class="reset-opt-body">
+                    <strong>Reset This Group</strong>
+                    <span>Removes all members, expenses &amp; settlements. Group name stays.</span>
+                </div>
+                <span class="reset-opt-arrow" aria-hidden="true">›</span>
+            </button>
+
+            <button class="reset-option-card reset-option-danger" id="resetOptAll">
+                <span class="reset-opt-icon">💣</span>
+                <div class="reset-opt-body">
+                    <strong>Wipe Everything</strong>
+                    <span>Deletes ALL groups and data. App resets to day one.</span>
+                </div>
+                <span class="reset-opt-arrow" aria-hidden="true">›</span>
+            </button>
+
+        </div>
+
+        <!-- Confirm step (shown after picking an option) -->
+        <div id="resetConfirmStep" class="reset-confirm-step hidden" role="alertdialog">
+            <div class="reset-confirm-box">
+                <p id="resetConfirmMsg" class="reset-confirm-msg"></p>
+                <div class="reset-confirm-actions">
+                    <button id="resetCancelBtn"  class="btn-reset-cancel">Cancel</button>
+                    <button id="resetConfirmBtn" class="btn-reset-confirm">Yes, do it</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: Add Expense
+══════════════════════════════════════════════════════════ -->
+<div id="expenseModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="expModalTitle">
+    <div class="sheet">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+            <div>
+                <p class="sheet-eyebrow">Track it!</p>
+                <h3 id="expModalTitle" class="sheet-title">Log a Shared Expense</h3>
+            </div>
+            <button class="close-btn close-modal" data-target="expenseModal" aria-label="Close">✕</button>
+        </div>
+
+        <form id="expenseForm" novalidate>
+
+            <div class="field-block">
+                <label class="field-label" for="expTitle">What was it for?</label>
+                <input type="text" id="expTitle" class="field-input"
+                       placeholder="e.g., Dinner at Bistro 🍝"
+                       required autocomplete="off" maxlength="80">
+            </div>
+
+            <div class="row-2">
+                <div class="field-block">
+                    <label class="field-label" for="expAmount">Amount (₹)</label>
+                    <input type="number" id="expAmount" class="field-input"
+                           step="0.01" min="0.01" placeholder="0.00" required>
+                </div>
+                <div class="field-block">
+                    <label class="field-label" for="expCategory">Category</label>
+                    <select id="expCategory" class="field-input">
+                        <option value="Food">🍕 Food &amp; Dining</option>
+                        <option value="Travel">🚗 Travel &amp; Fuel</option>
+                        <option value="Stay">🏠 Stay &amp; Rent</option>
+                        <option value="Utilities">💡 Utilities</option>
+                        <option value="Other">📦 Other</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="field-block">
+                <label class="field-label" for="expPayer">Who paid?</label>
+                <select id="expPayer" class="field-input" required></select>
+            </div>
+
+            <div class="field-block">
+                <label class="field-label" for="splitType">How to split?</label>
+                <select id="splitType" class="field-input">
+                    <option value="equal">⚖️ Equal Split</option>
+                    <option value="exact">💵 Exact Amounts (₹)</option>
+                    <option value="percent">📊 Percentage Shares (%)</option>
+                </select>
+            </div>
+
+            <div id="splitInputsContainer" class="split-inputs"></div>
+            <p id="splitValidationMsg" class="field-error" role="alert"></p>
+
+            <button type="submit" class="btn-submit">💾 Save Expense</button>
+        </form>
+    </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     APP SCRIPTS
+══════════════════════════════════════════════════════════ -->
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+
+<script>
+/* ─────────────────────────────────────────────────────────────
+   SplitLedger UI Bridge
+   Extends app.js without modifying it:
+     1. Sidebar open/close (mobile)
+     2. Desktop "Add Expense" header button → triggers FAB
+     3. Sidebar group list synced with #groupSelect
+     4. Main header group title synced with active group
+     5. Summary card: mirror memberCount → summaryMemberCount
+     6. Summary card: settlement status from settlementList
+     7. Header: overlapping member avatars
+─────────────────────────────────────────────────────────────── */
+(function () {
+    'use strict';
+
+    /* ── 1. Sidebar helpers ─────────────────────────────── */
+    var sidebar  = document.getElementById('sidebar');
+    var overlay  = document.getElementById('sidebarOverlay');
+
+    window.openSidebar = function () {
+        if (!sidebar) return;
+        sidebar.classList.add('open');
+        if (overlay) overlay.style.display = 'block';
+        document.body.style.overflow = 'hidden'; // prevent body scroll
+    };
+
+    window.closeSidebar = function () {
+        if (!sidebar) return;
+        sidebar.classList.remove('open');
+        if (overlay) overlay.style.display = 'none';
+        document.body.style.overflow = '';
+    };
+
+    // Only close on mobile (≤768px)
+    window.closeSidebarOnMobile = function () {
+        if (window.innerWidth <= 768) closeSidebar();
+    };
+
+    /* ── 2. Desktop header "＋ Add Expense" ─────────────── */
+    var btnHeaderAdd = document.getElementById('btnHeaderAddExpense');
+    var fab          = document.getElementById('fabAddExpense');
+    if (btnHeaderAdd && fab) {
+        btnHeaderAdd.addEventListener('click', function () {
+            fab.click();
+        });
+    }
+
+    /* ── 3 & 4. Sidebar group list + group title ─────────── */
+    var groupSel   = document.getElementById('groupSelect');
+    var groupList  = document.getElementById('sidebarGroupList');
+    var titleEl    = document.getElementById('mainGroupTitle');
+
+    function buildGroupList() {
+        if (!groupSel || !groupList) return;
+        groupList.innerHTML = '';
+        Array.from(groupSel.options).forEach(function (opt) {
+            var li = document.createElement('li');
+            li.className = 'sidebar-group-item' +
+                           (opt.selected ? ' sidebar-group-item-active' : '');
+            li.textContent = opt.text;
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
+            li.title = opt.text;
+            li.addEventListener('click', function () {
+                groupSel.value = opt.value;
+                groupSel.dispatchEvent(new Event('change'));
+                closeSidebarOnMobile();
+            });
+            groupList.appendChild(li);
+        });
+        // Update the main header title
+        if (titleEl && groupSel.selectedOptions.length > 0) {
+            titleEl.textContent = groupSel.selectedOptions[0].text;
+        }
+    }
+
+    if (groupSel) {
+        // Watch for app.js populating the select
+        new MutationObserver(buildGroupList)
+            .observe(groupSel, { childList: true, subtree: true });
+        groupSel.addEventListener('change', buildGroupList);
+    }
+
+    buildGroupList(); // initial call
+
+    /* ── 5. Mirror memberCount → summaryMemberCount ─────── */
+    var memberCountEl  = document.getElementById('memberCount');
+    var summaryMCEl    = document.getElementById('summaryMemberCount');
+
+    function syncMemberCount() {
+        if (memberCountEl && summaryMCEl) {
+            summaryMCEl.textContent = memberCountEl.textContent;
+        }
+    }
+    if (memberCountEl) {
+        new MutationObserver(syncMemberCount)
+            .observe(memberCountEl, { childList: true, characterData: true, subtree: true });
+    }
+    syncMemberCount();
+
+    /* ── 6. Settlement status summary card ───────────────── */
+    var settlementListEl = document.getElementById('settlementList');
+    var statusEl         = document.getElementById('settlementStatus');
+
+    function syncSettlementStatus() {
+        if (!settlementListEl || !statusEl) return;
+        var items = settlementListEl.querySelectorAll('.settlement-item');
+        if (items.length === 0) {
+            statusEl.textContent = 'All clear ✓';
+            statusEl.style.color = 'var(--green)';
+            statusEl.style.fontSize = '18px';
+        } else {
+            statusEl.textContent = items.length + ' pending';
+            statusEl.style.color = 'var(--coral)';
+            statusEl.style.fontSize = '26px';
+        }
+    }
+    if (settlementListEl) {
+        new MutationObserver(syncSettlementStatus)
+            .observe(settlementListEl, { childList: true, subtree: true });
+    }
+    syncSettlementStatus();
+
+    /* ── 7. Overlapping avatars in main header ───────────── */
+    var memberListEl   = document.getElementById('memberList');
+    var avatarRowEl    = document.getElementById('headerAvatarRow');
+
+    function syncHeaderAvatars() {
+        if (!avatarRowEl || !memberListEl) return;
+        var badges = memberListEl.querySelectorAll('.member-badge:not(.member-settled)');
+        avatarRowEl.innerHTML = '';
+        var shown = 0;
+        badges.forEach(function (badge) {
+            if (shown >= 5) return;
+            var avEl   = badge.querySelector('.member-avatar');
+            var nameEl = badge.querySelector('.member-name');
+            if (!avEl) return;
+            // Clone the avatar's color class
+            var avClass = Array.from(avEl.classList)
+                               .find(function (c) { return c.startsWith('av-'); }) || '';
+            var div = document.createElement('div');
+            div.className = 'header-avatar ' + avClass;
+            div.textContent = avEl.textContent;
+            if (nameEl) div.title = nameEl.textContent;
+            avatarRowEl.appendChild(div);
+            shown++;
+        });
+    }
+    if (memberListEl) {
+        new MutationObserver(syncHeaderAvatars)
+            .observe(memberListEl, { childList: true, subtree: true });
+    }
+    syncHeaderAvatars();
+
+})();
+</script>
+
+</body>
+</html>
