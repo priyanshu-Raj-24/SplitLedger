@@ -173,8 +173,7 @@ This is the same algorithm used by Splitwise and similar apps.
 
 ## 👨‍💻 Author
 
-Made with ❤️ as a student project.  
-Built using **Flask**, **vanilla JavaScript**, and a lot of chai ☕
+Built using **Flask**, **vanilla JavaScript**, and **HTML**
 
 ---
 
