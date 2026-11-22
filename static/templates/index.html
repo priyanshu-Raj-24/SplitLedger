@@ -78,8 +78,13 @@
         </button>
     </div>
 
-    <!-- Footer — Reset -->
+    <!-- Footer — Theme toggle + Reset -->
     <div class="sidebar-footer">
+        <button id="themeToggle" class="sidebar-action-btn theme-toggle-btn"
+                title="Toggle dark / light mode">
+            <span id="themeIcon" aria-hidden="true">🌙</span>
+            <span id="themeLabel"> Dark mode</span>
+        </button>
         <button id="btnReset" class="sidebar-action-btn sidebar-action-danger"
                 title="Reset or clear data" aria-haspopup="dialog">
             <span aria-hidden="true">↺</span> Reset data
@@ -111,6 +116,7 @@
     <!-- ── Main Header ──────────────────────────────────── -->
     <div class="main-header">
         <div class="main-header-left">
+            <div class="main-title-brand">SplitLedger</div>
             <h1 id="mainGroupTitle" class="main-group-title">Group Expenses</h1>
             <div class="main-header-meta">
                 <!-- Member avatar row (populated by bridge script) -->
@@ -691,6 +697,33 @@
             .observe(memberListEl, { childList: true, subtree: true });
     }
     syncHeaderAvatars();
+
+    /* ── 8. Dark / Light theme toggle ───────────────────── */
+    var themeToggleBtn = document.getElementById('themeToggle');
+    var themeIconEl    = document.getElementById('themeIcon');
+    var themeLabelEl   = document.getElementById('themeLabel');
+
+    function applyTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        var isDark = theme === 'dark';
+        if (themeIconEl)  themeIconEl.textContent  = isDark ? '☀️' : '🌙';
+        if (themeLabelEl) themeLabelEl.textContent  = isDark ? ' Light mode' : ' Dark mode';
+        localStorage.setItem('sl_theme', theme);
+        // Update mobile meta-theme-color for browser chrome
+        var metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', isDark ? '#1C1A17' : '#1F6B57');
+    }
+
+    // Restore saved theme immediately
+    var savedTheme = localStorage.getItem('sl_theme') || 'light';
+    applyTheme(savedTheme);
+
+    if (themeToggleBtn) {
+        themeToggleBtn.addEventListener('click', function () {
+            var current = document.documentElement.getAttribute('data-theme') || 'light';
+            applyTheme(current === 'dark' ? 'light' : 'dark');
+        });
+    }
 
 })();
 </script>
