@@ -1,13 +1,13 @@
 import csv
 import io
+import os
 from flask import Flask, render_template, request, jsonify, Response
 
 app = Flask(__name__, template_folder='static/templates')
 
 
 def simplify_debts(members, expenses, settled_transactions):
-    # builds a net balance for each person, then greedily pairs
-    # the biggest debtor with the biggest creditor to minimise transfers
+    # build net balances, then match largest debtor to largest creditor to minimize transfers
     balances = {m: 0.0 for m in members}
 
     for exp in expenses:
@@ -22,7 +22,7 @@ def simplify_debts(members, expenses, settled_transactions):
             if member in balances:
                 balances[member] -= float(share)
 
-    # factor in payments that are already marked as settled
+    # adjust balances for payments already marked as paid
     for tx in settled_transactions:
         sender   = tx.get("from")
         receiver = tx.get("to")
@@ -76,7 +76,7 @@ def calculate_settlements():
     if not isinstance(members, list):
         return jsonify({"error": "Invalid members format"}), 400
 
-    # empty group is fine — just return zeroed data
+    # empty group returns zeroed balances instead of an error
     if not members:
         return jsonify({"total_spend": 0.0, "balances": {}, "transfers": []})
 
@@ -115,5 +115,7 @@ def export_csv():
 
 
 if __name__ == "__main__":
-    # 0.0.0.0 lets your phone access the server on the same Wi-Fi
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # bind to 0.0.0.0 so devices on local Wi-Fi or cloud hosts can reach the app
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
+    app.run(host="0.0.0.0", port=port, debug=debug)

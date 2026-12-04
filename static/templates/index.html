@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#F7F6F2">
+    <meta name="theme-color" content="#F5F3ED">
     <meta name="description" content="SplitLedger — Track shared group expenses and settle balances cleanly.">
     <title>SplitLedger</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -90,10 +90,9 @@
 
 </aside>
 
-<!-- dimmed backdrop behind drawer on mobile (below sidebar z-index) -->
+<!-- backdrop sits below sidebar (z-index 200) -->
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()" aria-hidden="true"></div>
 
-<!-- mobile top bar -->
 <header class="mobile-topbar" role="banner">
     <div class="mobile-topbar-brand">
         <div class="sidebar-logo-mark sidebar-logo-mark-sm" aria-hidden="true">S</div>
@@ -104,10 +103,9 @@
     </button>
 </header>
 
-<!-- main content -->
 <main class="main-wrapper">
 
-    <!-- empty welcome view when user hasn't created any group yet -->
+    <!-- shown when no groups exist yet -->
     <section id="emptyGroupState" class="empty-welcome hidden" aria-label="Welcome">
         <div class="empty-welcome-card">
             <div class="empty-welcome-mark" aria-hidden="true">
@@ -119,7 +117,6 @@
         </div>
     </section>
 
-    <!-- active group dashboard -->
     <div id="dashboardContent">
         <div class="main-header">
             <div class="main-header-left">
@@ -143,22 +140,29 @@
             </div>
 
             <div class="summary-card">
-                <span class="summary-label">Members</span>
-                <strong id="summaryMemberCount" class="summary-value">0</strong>
+                <span class="summary-label">Group Members</span>
+                <div class="summary-members-val">
+                    <strong id="summaryMemberCount" class="summary-value">0</strong>
+                    <span class="summary-friends-unit">friends</span>
+                </div>
+                <div id="summaryMemberChips" class="summary-member-chips" aria-hidden="true"></div>
             </div>
 
             <div class="summary-card">
                 <span class="summary-label">Status</span>
                 <strong id="settlementStatus" class="summary-value summary-status">—</strong>
+                <span id="settlementSubStatus" class="summary-sub"></span>
             </div>
         </div>
 
         <div class="panels-row">
 
-            <!-- expenses panel -->
             <section class="panel" id="activity-panel" aria-labelledby="activity-title">
                 <div class="panel-header">
-                    <h2 id="activity-title" class="panel-title">Expenses</h2>
+                    <div class="panel-title-group">
+                        <h2 id="activity-title" class="panel-title">Expenses</h2>
+                        <p class="panel-subtitle">Who paid what</p>
+                    </div>
                     <div class="filter-bar" role="group" aria-label="Filter expenses">
                         <div class="filter-pill-wrap">
                             <select id="filterPayer" aria-label="Filter by payer">
@@ -185,10 +189,12 @@
                 </div>
             </section>
 
-            <!-- settle up panel -->
             <section class="panel panel-settle" id="settle-panel" aria-labelledby="settle-title">
                 <div class="panel-header">
-                    <h2 id="settle-title" class="panel-title">Settle up</h2>
+                    <div class="panel-title-group">
+                        <h2 id="settle-title" class="panel-title">Settle up with Friends</h2>
+                        <p class="panel-subtitle">Who owes whom</p>
+                    </div>
                 </div>
                 <div id="settlementList" class="settlement-list" role="list">
                     <p class="empty-msg">All settled up.</p>
@@ -209,7 +215,6 @@
 
 </main>
 
-<!-- mobile floating button -->
 <button id="fabAddExpense" class="fab" aria-label="Add expense" title="Add expense">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
     <span class="fab-label">Add Expense</span>
@@ -608,17 +613,20 @@
     // sync settlement status card
     var settlementListEl = document.getElementById('settlementList');
     var statusEl         = document.getElementById('settlementStatus');
+    var subStatusEl      = document.getElementById('settlementSubStatus');
     function syncSettlementStatus() {
         if (!settlementListEl || !statusEl) return;
         var items = settlementListEl.querySelectorAll('.settlement-item');
         if (items.length === 0) {
-            statusEl.textContent = 'Settled';
+            statusEl.textContent = 'All Clear';
             statusEl.classList.remove('status-pending');
             statusEl.classList.add('status-clear');
+            if (subStatusEl) subStatusEl.textContent = 'Everyone settled';
         } else {
-            statusEl.textContent = items.length + ' pending';
+            statusEl.textContent = 'Settle Up! (' + items.length + ' pending)';
             statusEl.classList.remove('status-clear');
             statusEl.classList.add('status-pending');
+            if (subStatusEl) subStatusEl.textContent = 'In progress';
         }
     }
     if (settlementListEl) {
@@ -627,26 +635,41 @@
     }
     syncSettlementStatus();
 
-    // render up to 5 member avatars in the header
-    var memberListEl = document.getElementById('memberList');
-    var avatarRowEl  = document.getElementById('headerAvatarRow');
+    // render member avatars in header and mini chips in summary card
+    var memberListEl     = document.getElementById('memberList');
+    var avatarRowEl      = document.getElementById('headerAvatarRow');
+    var summaryChipsEl   = document.getElementById('summaryMemberChips');
     function syncHeaderAvatars() {
-        if (!avatarRowEl || !memberListEl) return;
+        if (!memberListEl) return;
         var badges = memberListEl.querySelectorAll('.member-badge');
-        avatarRowEl.innerHTML = '';
+        if (avatarRowEl) avatarRowEl.innerHTML = '';
+        if (summaryChipsEl) summaryChipsEl.innerHTML = '';
         var shown = 0;
         badges.forEach(function (badge) {
-            if (shown >= 5) return;
             var avEl   = badge.querySelector('.member-avatar');
             var nameEl = badge.querySelector('.member-name');
             if (!avEl) return;
             var avClass = Array.from(avEl.classList)
                                .find(function (c) { return c.startsWith('av-'); }) || '';
-            var div = document.createElement('div');
-            div.className = 'header-avatar ' + avClass;
-            div.textContent = avEl.textContent;
-            if (nameEl) div.title = nameEl.textContent;
-            avatarRowEl.appendChild(div);
+            if (avatarRowEl && shown < 5) {
+                var div = document.createElement('div');
+                div.className = 'header-avatar ' + avClass;
+                div.textContent = avEl.textContent;
+                if (nameEl) div.title = nameEl.textContent;
+                avatarRowEl.appendChild(div);
+            }
+            if (summaryChipsEl && shown < 4 && nameEl) {
+                var chip = document.createElement('span');
+                chip.className = 'summary-mini-chip';
+                var dot = document.createElement('span');
+                dot.className = 'summary-mini-av ' + avClass;
+                dot.textContent = avEl.textContent;
+                var txt = document.createElement('span');
+                txt.textContent = nameEl.textContent;
+                chip.appendChild(dot);
+                chip.appendChild(txt);
+                summaryChipsEl.appendChild(chip);
+            }
             shown++;
         });
     }
@@ -671,7 +694,7 @@
         if (themeLabelEl) themeLabelEl.textContent = isDark ? 'Light mode' : 'Dark mode';
         localStorage.setItem('sl_theme', theme);
         var metaTheme = document.querySelector('meta[name="theme-color"]');
-        if (metaTheme) metaTheme.setAttribute('content', isDark ? '#111214' : '#F7F6F2');
+        if (metaTheme) metaTheme.setAttribute('content', isDark ? '#1D1F1C' : '#F5F3ED');
     }
 
     applyTheme(localStorage.getItem('sl_theme') || 'light');

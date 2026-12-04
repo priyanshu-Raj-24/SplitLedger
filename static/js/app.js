@@ -5,7 +5,7 @@ let appState = {
     groups: {}
 };
 
-// strip HTML special chars before inserting user input into the DOM
+// escape HTML characters before rendering user text
 function escHtml(s) {
     return String(s)
         .replace(/&/g, "&amp;")
@@ -14,7 +14,7 @@ function escHtml(s) {
         .replace(/"/g, "&quot;");
 }
 
-// av-0 ... av-7 map to avatar colors in CSS
+// matches .av-0 through .av-7 in CSS
 const AV_COLORS = 8;
 
 function avatarClass(name) {
@@ -29,7 +29,7 @@ function initials(name) {
 
 const TRASH_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
-// check if saved state is just the untouched legacy demo group
+// clear untouched legacy demo data for returning browsers
 function isUntouchedDemoState(state) {
     if (!state || !state.groups) return false;
     const keys = Object.keys(state.groups);
@@ -46,7 +46,6 @@ function isUntouchedDemoState(state) {
     );
 }
 
-// load from localStorage on start
 function loadState() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
@@ -83,7 +82,6 @@ function getActiveGroup() {
     return appState.groups[appState.activeGroupId] || null;
 }
 
-// non-blocking toast message with optional action button
 function showToast(message, actionLabel, onAction) {
     const old = document.getElementById("noMemberToast");
     if (old) old.remove();
@@ -111,7 +109,6 @@ function showToast(message, actionLabel, onAction) {
     setTimeout(() => { if (toast.parentNode) toast.remove(); }, 4500);
 }
 
-// populate the hidden group select and the payer dropdowns
 function renderSelectors() {
     const groupSelect = document.getElementById("groupSelect");
     groupSelect.innerHTML = "";
@@ -139,7 +136,7 @@ function renderSelectors() {
     expPayer.innerHTML += `<option value="__add_new__" class="opt-add-new">+ Add new member…</option>`;
 }
 
-// hit the Flask settlement engine and re-render members + settlements
+// fetch settlement balances from Flask and update UI
 async function syncWithEngine() {
     const group = getActiveGroup();
     if (!group) return;
@@ -168,8 +165,9 @@ async function syncWithEngine() {
         const renderBadge = (m, isSettled) => {
             const bal   = data.balances[m] || 0;
             const cls   = bal > 0 ? "bal-pos" : (bal < 0 ? "bal-neg" : "bal-zero");
-            const sign  = bal > 0 ? "+" : (bal < 0 ? "−" : "");
+            const sign  = bal > 0 ? "+" : (bal < 0 ? "-" : "");
             const avCls = avatarClass(m);
+            const subTxt = bal < -0.01 ? "Needs to settle up" : (bal > 0.01 ? "Gets back" : "All even");
 
             const badge = document.createElement("div");
             badge.className = "member-badge" + (isSettled ? " member-settled" : "");
@@ -178,7 +176,7 @@ async function syncWithEngine() {
                 <span class="member-name">${escHtml(m)}</span>
                 ${isSettled
                     ? `<span class="badge-settled-tag">Settled</span>`
-                    : `<span class="${cls}">${sign}₹${Math.abs(bal).toFixed(2)}</span>`
+                    : `<div class="member-bal-wrap"><span class="${cls}">${sign}₹${Math.abs(bal).toFixed(2)}</span><span class="member-bal-sub">${subTxt}</span></div>`
                 }
                 <button class="btn-delete-member" title="Remove ${escHtml(m)}" aria-label="Remove ${escHtml(m)}">${TRASH_SVG}</button>
             `;
@@ -206,12 +204,10 @@ async function syncWithEngine() {
                 div.innerHTML = `
                     <div class="member-avatar ${avatarClass(tx.from)}" style="width:28px;height:28px;font-size:10px;">${escHtml(initials(tx.from))}</div>
                     <div class="settlement-names">
-                        <span>${escHtml(tx.from)}</span>
-                        <span class="settlement-arrow">→</span>
-                        <span>${escHtml(tx.to)}</span>
+                        <span class="settlement-line">${escHtml(tx.from)} owes ${escHtml(tx.to)}</span>
                         <div class="settlement-amt">₹${tx.amount.toFixed(2)}</div>
                     </div>
-                    <button class="btn-settle">Mark paid</button>
+                    <button class="btn-settle">Mark Paid</button>
                 `;
                 div.querySelector(".btn-settle").addEventListener("click", () => {
                     group.settled.push({
@@ -232,7 +228,6 @@ async function syncWithEngine() {
     }
 }
 
-// render filtered expense list
 function renderExpenses() {
     const group       = getActiveGroup();
     const expenseList = document.getElementById("expenseList");
@@ -257,25 +252,24 @@ function renderExpenses() {
         const div = document.createElement("div");
         div.className = "expense-item";
         const avCls = avatarClass(exp.payer);
+        const amtNum = parseFloat(exp.amount || 0).toFixed(2);
         div.innerHTML = `
-            <div class="exp-badge cat-bg-${escHtml(exp.category)}" aria-hidden="true">
-                <span class="cat-dot cat-${escHtml(exp.category)}"></span>
-            </div>
+            <div class="exp-avatar ${avCls}" aria-hidden="true">${escHtml(initials(exp.payer))}</div>
             <div class="exp-left">
                 <div class="exp-title">${escHtml(exp.title)}</div>
                 <div class="exp-meta">
-                    <span>${escHtml(exp.category)}</span>
+                    <span>Paid by ${escHtml(exp.payer)}</span>
                     <span class="meta-sep">·</span>
-                    <span class="exp-payer-inline">
-                        <span class="exp-payer-av ${avCls}">${escHtml(initials(exp.payer))}</span>
-                        ${escHtml(exp.payer)}
-                    </span>
+                    <span>${escHtml(exp.category)}</span>
                     <span class="meta-sep">·</span>
                     <span>${escHtml(exp.date)}</span>
                 </div>
             </div>
             <div class="exp-right">
-                <div class="exp-amount">₹${parseFloat(exp.amount).toFixed(2)}</div>
+                <div class="exp-right-stack">
+                    <div class="exp-amount">₹${amtNum}</div>
+                    <div class="exp-paid-sub">Paid by ${escHtml(exp.payer)}</div>
+                </div>
                 <button class="btn-del" title="Delete expense" aria-label="Delete ${escHtml(exp.title)}">${TRASH_SVG}</button>
             </div>
         `;
@@ -288,7 +282,6 @@ function renderExpenses() {
     });
 }
 
-// build per-member split inputs inside expense modal
 function renderSplitInputs() {
     const group     = getActiveGroup();
     const splitType = document.getElementById("splitType").value;
@@ -331,7 +324,6 @@ function renderSplitInputs() {
     }
 }
 
-// toggle empty-group welcome screen vs active dashboard
 function syncDashboardVisibility() {
     const hasGroup  = Boolean(getActiveGroup());
     const emptyEl   = document.getElementById("emptyGroupState");
@@ -343,7 +335,6 @@ function syncDashboardVisibility() {
     if (fabEl)   fabEl.classList.toggle("hidden-by-state", !hasGroup);
 }
 
-// re-render everything
 async function refreshUI() {
     syncDashboardVisibility();
     renderSelectors();
@@ -351,7 +342,6 @@ async function refreshUI() {
     await syncWithEngine();
 }
 
-// temp list of members being added in the new-group modal
 let ngMembers = [];
 
 function ngRenderChips() {
@@ -370,7 +360,6 @@ function ngRenderChips() {
     document.getElementById("ngMemberCount").textContent = ngMembers.length;
 }
 
-// remove a member and clean up their entries
 function deleteMember(name) {
     const group = getActiveGroup();
     if (!group) return;
