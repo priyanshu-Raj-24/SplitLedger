@@ -1,18 +1,11 @@
 const STORAGE_KEY = "splitledger_data_v1";
 
 let appState = {
-    activeGroupId: "default",
-    groups: {
-        default: {
-            name: "✈️ Goa Trip",
-            members: ["Aarav", "Riya", "Kabir"],
-            expenses: [],
-            settled: []
-        }
-    }
+    activeGroupId: null,
+    groups: {}
 };
 
-// ── XSS sanitizer ────────────────────────────────────────────────
+// strip HTML special chars before inserting user input into the DOM
 function escHtml(s) {
     return String(s)
         .replace(/&/g, "&amp;")
@@ -21,8 +14,8 @@ function escHtml(s) {
         .replace(/"/g, "&quot;");
 }
 
-// ── Helpers ───────────────────────────────────────────────────────
-const AV_COLORS = 8; // matches av-0 … av-7 in CSS
+// av-0 ... av-7 map to avatar colors in CSS
+const AV_COLORS = 8;
 
 function avatarClass(name) {
     let h = 0;
@@ -34,24 +27,50 @@ function initials(name) {
     return name.trim().split(/\s+/).map(w => w[0]).join("").toUpperCase().slice(0, 2);
 }
 
-const CAT_ICONS = {
-    Food:      "🍕",
-    Travel:    "🚗",
-    Stay:      "🏠",
-    Utilities: "💡",
-    Other:     "📦"
-};
+const TRASH_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
-function catIcon(cat) { return CAT_ICONS[cat] || "📦"; }
+// check if saved state is just the untouched legacy demo group
+function isUntouchedDemoState(state) {
+    if (!state || !state.groups) return false;
+    const keys = Object.keys(state.groups);
+    if (keys.length !== 1 || keys[0] !== "default") return false;
+    const g = state.groups.default;
+    return (
+        g &&
+        g.name === "✈️ Goa Trip" &&
+        Array.isArray(g.expenses) && g.expenses.length === 0 &&
+        Array.isArray(g.settled) && g.settled.length === 0 &&
+        Array.isArray(g.members) &&
+        g.members.length === 3 &&
+        g.members[0] === "Aarav" && g.members[1] === "Riya" && g.members[2] === "Kabir"
+    );
+}
 
-// ── State persistence ─────────────────────────────────────────────
+// load from localStorage on start
 function loadState() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
-        try { appState = JSON.parse(saved); }
-        catch (e) { console.error("Failed to parse localStorage", e); }
+        try {
+            const parsed = JSON.parse(saved);
+            if (isUntouchedDemoState(parsed)) {
+                appState = { activeGroupId: null, groups: {} };
+                saveState();
+            } else {
+                appState = parsed;
+            }
+        } catch (e) {
+            console.error("Failed to parse localStorage", e);
+        }
     } else {
         saveState();
+    }
+
+    if (!appState.groups || typeof appState.groups !== "object") {
+        appState.groups = {};
+    }
+    if (!appState.activeGroupId || !appState.groups[appState.activeGroupId]) {
+        const ids = Object.keys(appState.groups);
+        appState.activeGroupId = ids.length > 0 ? ids[0] : null;
     }
 }
 
@@ -60,10 +79,39 @@ function saveState() {
 }
 
 function getActiveGroup() {
-    return appState.groups[appState.activeGroupId];
+    if (!appState.activeGroupId) return null;
+    return appState.groups[appState.activeGroupId] || null;
 }
 
-// ── Render: Group Selector & Payer dropdowns ──────────────────────
+// non-blocking toast message with optional action button
+function showToast(message, actionLabel, onAction) {
+    const old = document.getElementById("noMemberToast");
+    if (old) old.remove();
+
+    const toast = document.createElement("div");
+    toast.id = "noMemberToast";
+    toast.className = "no-member-toast";
+
+    const msgSpan = document.createElement("span");
+    msgSpan.textContent = message;
+    toast.appendChild(msgSpan);
+
+    if (actionLabel && typeof onAction === "function") {
+        const btn = document.createElement("button");
+        btn.className = "toast-btn";
+        btn.textContent = actionLabel;
+        btn.addEventListener("click", () => {
+            toast.remove();
+            onAction();
+        });
+        toast.appendChild(btn);
+    }
+
+    document.body.appendChild(toast);
+    setTimeout(() => { if (toast.parentNode) toast.remove(); }, 4500);
+}
+
+// populate the hidden group select and the payer dropdowns
 function renderSelectors() {
     const groupSelect = document.getElementById("groupSelect");
     groupSelect.innerHTML = "";
@@ -75,24 +123,29 @@ function renderSelectors() {
         groupSelect.appendChild(opt);
     });
 
-    const group = getActiveGroup();
     const filterPayer = document.getElementById("filterPayer");
     const expPayer    = document.getElementById("expPayer");
-
-    filterPayer.innerHTML = `<option value="ALL">All Payers</option>`;
+    filterPayer.innerHTML = `<option value="ALL">All payers</option>`;
     expPayer.innerHTML = "";
+
+    const group = getActiveGroup();
+    if (!group) return;
 
     group.members.forEach(m => {
         filterPayer.innerHTML += `<option value="${escHtml(m)}">${escHtml(m)}</option>`;
         expPayer.innerHTML    += `<option value="${escHtml(m)}">${escHtml(m)}</option>`;
     });
+
+    expPayer.innerHTML += `<option value="__add_new__" class="opt-add-new">+ Add new member…</option>`;
 }
 
-// ── Render: Settlement engine call ────────────────────────────────
+// hit the Flask settlement engine and re-render members + settlements
 async function syncWithEngine() {
     const group = getActiveGroup();
+    if (!group) return;
+
     try {
-        const res    = await fetch("/api/settle", {
+        const res = await fetch("/api/settle", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -106,8 +159,6 @@ async function syncWithEngine() {
         document.getElementById("totalSpend").textContent  = `₹${data.total_spend.toFixed(2)}`;
         document.getElementById("memberCount").textContent = group.members.length;
 
-        // Member badges with avatar + balance
-        // Settled members (|balance| ≤ 0.01) are shown dimmed at the bottom
         const memberList = document.getElementById("memberList");
         memberList.innerHTML = "";
 
@@ -117,7 +168,7 @@ async function syncWithEngine() {
         const renderBadge = (m, isSettled) => {
             const bal   = data.balances[m] || 0;
             const cls   = bal > 0 ? "bal-pos" : (bal < 0 ? "bal-neg" : "bal-zero");
-            const sign  = bal > 0 ? "+" : "";
+            const sign  = bal > 0 ? "+" : (bal < 0 ? "−" : "");
             const avCls = avatarClass(m);
 
             const badge = document.createElement("div");
@@ -126,10 +177,10 @@ async function syncWithEngine() {
                 <div class="member-avatar ${avCls}">${escHtml(initials(m))}</div>
                 <span class="member-name">${escHtml(m)}</span>
                 ${isSettled
-                    ? `<span class="badge-settled-tag">✅ Settled</span>`
+                    ? `<span class="badge-settled-tag">Settled</span>`
                     : `<span class="${cls}">${sign}₹${Math.abs(bal).toFixed(2)}</span>`
                 }
-                <button class="btn-delete-member" title="Remove ${escHtml(m)} from group" aria-label="Remove ${escHtml(m)}">🗑</button>
+                <button class="btn-delete-member" title="Remove ${escHtml(m)}" aria-label="Remove ${escHtml(m)}">${TRASH_SVG}</button>
             `;
             badge.querySelector(".btn-delete-member").addEventListener("click", () => {
                 deleteMember(m);
@@ -141,27 +192,26 @@ async function syncWithEngine() {
         settled.forEach(m   => renderBadge(m, true));
 
         if (group.members.length === 0) {
-            memberList.innerHTML = `<p class="empty-msg">No members yet. Add some!</p>`;
+            memberList.innerHTML = `<p class="empty-msg">No members yet. Add a member from the menu to get started.</p>`;
         }
 
-        // Settlement rows
         const settlementList = document.getElementById("settlementList");
         if (data.transfers.length === 0) {
-            settlementList.innerHTML = `<p class="empty-msg">🎉 All settled up!</p>`;
+            settlementList.innerHTML = `<p class="empty-msg">All settled up.</p>`;
         } else {
             settlementList.innerHTML = "";
             data.transfers.forEach(tx => {
                 const div = document.createElement("div");
                 div.className = "settlement-item";
                 div.innerHTML = `
-                    <div class="member-avatar ${avatarClass(tx.from)}" style="width:28px;height:28px;font-size:0.65rem;">${escHtml(initials(tx.from))}</div>
+                    <div class="member-avatar ${avatarClass(tx.from)}" style="width:28px;height:28px;font-size:10px;">${escHtml(initials(tx.from))}</div>
                     <div class="settlement-names">
                         <span>${escHtml(tx.from)}</span>
                         <span class="settlement-arrow">→</span>
                         <span>${escHtml(tx.to)}</span>
                         <div class="settlement-amt">₹${tx.amount.toFixed(2)}</div>
                     </div>
-                    <button class="btn-settle">✓ Done</button>
+                    <button class="btn-settle">Mark paid</button>
                 `;
                 div.querySelector(".btn-settle").addEventListener("click", () => {
                     group.settled.push({
@@ -178,16 +228,18 @@ async function syncWithEngine() {
     } catch (err) {
         console.error("Settlement engine error:", err);
         document.getElementById("settlementList").innerHTML =
-            `<p class="empty-msg" style="color:var(--red);">⚠️ Could not load settlements.</p>`;
+            `<p class="empty-msg" style="color:var(--coral);">Could not load settlements. Check server connection.</p>`;
     }
 }
 
-// ── Render: Expense list ──────────────────────────────────────────
+// render filtered expense list
 function renderExpenses() {
-    const group      = getActiveGroup();
+    const group       = getActiveGroup();
+    const expenseList = document.getElementById("expenseList");
+    if (!group) return;
+
     const payerFilter = document.getElementById("filterPayer").value;
     const catFilter   = document.getElementById("filterCategory").value;
-    const expenseList = document.getElementById("expenseList");
 
     const filtered = group.expenses.filter(exp => {
         const okPayer = payerFilter === "ALL" || exp.payer === payerFilter;
@@ -196,7 +248,7 @@ function renderExpenses() {
     });
 
     if (filtered.length === 0) {
-        expenseList.innerHTML = `<p class="empty-msg">No expenses yet — tap ＋ to add one!</p>`;
+        expenseList.innerHTML = `<p class="empty-msg">No expenses recorded yet.</p>`;
         return;
     }
 
@@ -206,22 +258,25 @@ function renderExpenses() {
         div.className = "expense-item";
         const avCls = avatarClass(exp.payer);
         div.innerHTML = `
-            <span class="exp-icon">${catIcon(exp.category)}</span>
+            <div class="exp-badge cat-bg-${escHtml(exp.category)}" aria-hidden="true">
+                <span class="cat-dot cat-${escHtml(exp.category)}"></span>
+            </div>
             <div class="exp-left">
                 <div class="exp-title">${escHtml(exp.title)}</div>
                 <div class="exp-meta">
-                    <span class="cat-dot cat-${escHtml(exp.category)}"></span>
-                    ${escHtml(exp.category)} &nbsp;·&nbsp;
-                    <span style="display:inline-flex;align-items:center;gap:4px;">
-                        <span style="display:inline-flex;width:14px;height:14px;border-radius:50%;align-items:center;justify-content:center;font-size:0.5rem;font-weight:900;color:#fff;" class="${avCls}">${escHtml(initials(exp.payer))}</span>
+                    <span>${escHtml(exp.category)}</span>
+                    <span class="meta-sep">·</span>
+                    <span class="exp-payer-inline">
+                        <span class="exp-payer-av ${avCls}">${escHtml(initials(exp.payer))}</span>
                         ${escHtml(exp.payer)}
                     </span>
-                    &nbsp;·&nbsp; ${escHtml(exp.date)}
+                    <span class="meta-sep">·</span>
+                    <span>${escHtml(exp.date)}</span>
                 </div>
             </div>
             <div class="exp-right">
                 <div class="exp-amount">₹${parseFloat(exp.amount).toFixed(2)}</div>
-                <button class="btn-del">✕ delete</button>
+                <button class="btn-del" title="Delete expense" aria-label="Delete ${escHtml(exp.title)}">${TRASH_SVG}</button>
             </div>
         `;
         div.querySelector(".btn-del").addEventListener("click", () => {
@@ -233,12 +288,17 @@ function renderExpenses() {
     });
 }
 
-// ── Render: Split inputs ──────────────────────────────────────────
+// build per-member split inputs inside expense modal
 function renderSplitInputs() {
-    const group    = getActiveGroup();
+    const group     = getActiveGroup();
     const splitType = document.getElementById("splitType").value;
     const container = document.getElementById("splitInputsContainer");
     container.innerHTML = "";
+
+    if (!group || group.members.length === 0) {
+        container.innerHTML = `<p class="empty-msg" style="font-size:13px;">Add at least one member first.</p>`;
+        return;
+    }
 
     if (splitType === "equal") {
         group.members.forEach(m => {
@@ -248,9 +308,9 @@ function renderSplitInputs() {
                     <label class="split-row-name">
                         <input type="checkbox" class="split-check" value="${escHtml(m)}" checked>
                         <span class="split-row-avatar ${avCls}">${escHtml(initials(m))}</span>
-                        ${escHtml(m)}
+                        <span>${escHtml(m)}</span>
                     </label>
-                    <span class="split-share-label">Equal share</span>
+                    <span class="split-share-label">Equal</span>
                 </div>
             `;
         });
@@ -262,7 +322,7 @@ function renderSplitInputs() {
                 <div class="split-row">
                     <span class="split-row-name">
                         <span class="split-row-avatar ${avCls}">${escHtml(initials(m))}</span>
-                        ${escHtml(m)}
+                        <span>${escHtml(m)}</span>
                     </span>
                     <input type="number" step="0.01" min="0" class="split-val" data-member="${escHtml(m)}" placeholder="0 ${unit}">
                 </div>
@@ -271,14 +331,27 @@ function renderSplitInputs() {
     }
 }
 
-// ── Full UI refresh ───────────────────────────────────────────────
+// toggle empty-group welcome screen vs active dashboard
+function syncDashboardVisibility() {
+    const hasGroup  = Boolean(getActiveGroup());
+    const emptyEl   = document.getElementById("emptyGroupState");
+    const dashEl    = document.getElementById("dashboardContent");
+    const fabEl     = document.getElementById("fabAddExpense");
+
+    if (emptyEl) emptyEl.classList.toggle("hidden", hasGroup);
+    if (dashEl)  dashEl.classList.toggle("hidden", !hasGroup);
+    if (fabEl)   fabEl.classList.toggle("hidden-by-state", !hasGroup);
+}
+
+// re-render everything
 async function refreshUI() {
+    syncDashboardVisibility();
     renderSelectors();
     renderExpenses();
     await syncWithEngine();
 }
 
-// ── New Group modal state ─────────────────────────────────────────
+// temp list of members being added in the new-group modal
 let ngMembers = [];
 
 function ngRenderChips() {
@@ -297,30 +370,26 @@ function ngRenderChips() {
     document.getElementById("ngMemberCount").textContent = ngMembers.length;
 }
 
-// ── Delete a member from the active group ─────────────────────────
+// remove a member and clean up their entries
 function deleteMember(name) {
     const group = getActiveGroup();
+    if (!group) return;
 
     const hasExpenses = group.expenses.some(
         ex => ex.payer === name || (ex.splits && name in ex.splits)
     );
     const confirmMsg = hasExpenses
-        ? `Remove "${name}" from the group?\n\nTheir paid expenses are kept, but their share entries will be removed and any unsettled balances cleared.`
-        : `Remove "${name}" from the group?`;
+        ? `Remove "${name}" from this group? Their paid expenses stay, while their split shares and settled records will be removed.`
+        : `Remove "${name}" from this group?`;
 
     if (!confirm(confirmMsg)) return;
 
-    // Remove from members
     group.members = group.members.filter(m => m !== name);
-
-    // Strip them from every expense split
     group.expenses.forEach(ex => {
         if (ex.splits && name in ex.splits) {
             delete ex.splits[name];
         }
     });
-
-    // Remove settled transactions involving them
     group.settled = group.settled.filter(tx => tx.from !== name && tx.to !== name);
 
     saveState();
@@ -343,20 +412,18 @@ function ngCommitMember() {
     input.focus();
 }
 
-// ── DOMContentLoaded ──────────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", () => {
     loadState();
     refreshUI().catch(console.error);
 
-    // Group selector change
     document.getElementById("groupSelect").addEventListener("change", e => {
         appState.activeGroupId = e.target.value;
         saveState();
         refreshUI().catch(console.error);
     });
 
-    // ── Open New Group modal ──
-    document.getElementById("btnNewGroup").addEventListener("click", () => {
+    function openNewGroupModal() {
+        if (typeof closeSidebar === "function") closeSidebar();
         ngMembers = [];
         document.getElementById("newGroupForm").reset();
         document.getElementById("ngMemberList").innerHTML = "";
@@ -364,20 +431,32 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("ngMembersError").textContent = "";
         document.getElementById("ngAddRow").classList.add("hidden");
         document.getElementById("ngMemberInput").value = "";
-        document.querySelectorAll(".emoji-tile").forEach(b => b.classList.remove("active"));
-        document.querySelector(".emoji-tile[data-emoji='✈️']").classList.add("active");
+        document.querySelectorAll(".emoji-tile").forEach(b => {
+            b.classList.remove("active");
+            b.setAttribute("aria-pressed", "false");
+        });
+        const noneTile = document.querySelector(".emoji-tile[data-emoji='']");
+        if (noneTile) {
+            noneTile.classList.add("active");
+            noneTile.setAttribute("aria-pressed", "true");
+        }
         document.getElementById("newGroupModal").classList.remove("hidden");
-    });
+        setTimeout(() => document.getElementById("ngGroupName").focus(), 120);
+    }
 
-    // Emoji picker
+    document.getElementById("btnNewGroup").addEventListener("click", openNewGroupModal);
+
     document.getElementById("emojiPicker").addEventListener("click", e => {
         const btn = e.target.closest(".emoji-tile");
         if (!btn) return;
-        document.querySelectorAll(".emoji-tile").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".emoji-tile").forEach(b => {
+            b.classList.remove("active");
+            b.setAttribute("aria-pressed", "false");
+        });
         btn.classList.add("active");
+        btn.setAttribute("aria-pressed", "true");
     });
 
-    // Show add-member row
     document.getElementById("ngAddMemberBtn").addEventListener("click", () => {
         document.getElementById("ngAddRow").classList.remove("hidden");
         document.getElementById("ngMemberInput").focus();
@@ -389,22 +468,28 @@ document.addEventListener("DOMContentLoaded", () => {
         if (e.key === "Enter") { e.preventDefault(); ngCommitMember(); }
     });
 
-    // New Group submit
     document.getElementById("newGroupForm").addEventListener("submit", async e => {
         e.preventDefault();
         const errEl   = document.getElementById("ngMembersError");
         const rawName = document.getElementById("ngGroupName").value.trim();
-        const emoji   = document.querySelector(".emoji-tile.active")?.dataset.emoji || "👥";
+        const emoji   = document.querySelector(".emoji-tile.active")?.dataset.emoji || "";
 
-        if (ngMembers.length < 2) {
-            errEl.textContent = "Add at least 2 members.";
+        // also commit any unsubmitted text sitting in the member input
+        const pendingMember = document.getElementById("ngMemberInput").value.trim();
+        if (pendingMember && !ngMembers.map(m => m.toLowerCase()).includes(pendingMember.toLowerCase())) {
+            ngMembers.push(pendingMember);
+        }
+
+        if (!rawName) {
+            errEl.textContent = "Please enter a group name.";
+            document.getElementById("ngGroupName").focus();
             return;
         }
         errEl.textContent = "";
 
         const id = "grp_" + Date.now();
         appState.groups[id] = {
-            name: `${emoji} ${rawName}`,
+            name: emoji ? `${emoji} ${rawName}` : rawName,
             members: [...ngMembers],
             expenses: [],
             settled: []
@@ -416,14 +501,18 @@ document.addEventListener("DOMContentLoaded", () => {
         await refreshUI().catch(console.error);
     });
 
-    // Add Member (now opens proper modal)
     document.getElementById("btnAddMember").addEventListener("click", () => {
-        const group      = getActiveGroup();
+        if (typeof closeSidebar === "function") closeSidebar();
+        const group = getActiveGroup();
+        if (!group) {
+            showToast("Create a group before adding members.", "New group", openNewGroupModal);
+            return;
+        }
+
         const totalSpent = group.expenses.reduce((s, e) => s + parseFloat(e.amount || 0), 0);
         const n          = group.members.length;
         const newShare   = n > 0 ? totalSpent / (n + 1) : 0;
 
-        // Reset form
         document.getElementById("addMemberForm").reset();
         document.getElementById("amName").value              = "";
         document.getElementById("amNameError").textContent   = "";
@@ -431,17 +520,14 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("amNamePreview").textContent  = "this person";
         document.getElementById("amNamePreview2").textContent = "this person";
 
-        // Reset contribution toggle → "No"
         document.getElementById("amOptNo").classList.add("active");
         document.getElementById("amOptYes").classList.remove("active");
         document.getElementById("amContribSection").classList.add("hidden");
 
-        // Reset split to "Everyone"
         document.getElementById("amSplitAll").classList.add("active");
         document.getElementById("amSplitCustom").classList.remove("active");
         document.getElementById("amCustomSplitList").classList.add("hidden");
 
-        // Build custom-split member checkboxes (existing members only)
         const customList = document.getElementById("amCustomSplitList");
         customList.innerHTML = "";
         group.members.forEach(m => {
@@ -450,19 +536,17 @@ document.addEventListener("DOMContentLoaded", () => {
             label.className = "am-custom-chip";
             label.innerHTML = `
                 <input type="checkbox" class="am-split-check" value="${escHtml(m)}" checked>
-                <span class="split-row-avatar ${avCls}" style="width:20px;height:20px;font-size:0.55rem;">${escHtml(initials(m))}</span>
-                ${escHtml(m)}
+                <span class="split-row-avatar ${avCls}" style="width:20px;height:20px;font-size:10px;">${escHtml(initials(m))}</span>
+                <span>${escHtml(m)}</span>
             `;
             customList.appendChild(label);
         });
 
-        // "Share group total?" section — only show if there are existing expenses
         const shareSection = document.getElementById("amShareTotalSection");
         if (totalSpent > 0 && n > 0) {
             shareSection.classList.remove("hidden");
             document.getElementById("amGroupTotalDisplay").textContent = `₹${totalSpent.toFixed(2)}`;
             document.getElementById("amShareAmtDisplay").textContent   = `₹${newShare.toFixed(2)}`;
-            // Reset to "Fresh start"
             document.getElementById("amShareNo").classList.add("active");
             document.getElementById("amShareYes").classList.remove("active");
         } else {
@@ -470,17 +554,15 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         document.getElementById("addMemberModal").classList.remove("hidden");
-        setTimeout(() => document.getElementById("amName").focus(), 320);
+        setTimeout(() => document.getElementById("amName").focus(), 200);
     });
 
-    // Live-update the name preview in the question
     document.getElementById("amName").addEventListener("input", e => {
         const val = e.target.value.trim();
         document.getElementById("amNamePreview").textContent  = val || "this person";
         document.getElementById("amNamePreview2").textContent = val || "this person";
     });
 
-    // Toggle "Nope / Yes they paid"
     document.getElementById("amOptNo").addEventListener("click", () => {
         document.getElementById("amOptNo").classList.add("active");
         document.getElementById("amOptYes").classList.remove("active");
@@ -494,7 +576,6 @@ document.addEventListener("DOMContentLoaded", () => {
         setTimeout(() => document.getElementById("amContribDesc").focus(), 80);
     });
 
-    // Toggle "Everyone / Custom" split buttons
     document.getElementById("amSplitAll").addEventListener("click", () => {
         document.getElementById("amSplitAll").classList.add("active");
         document.getElementById("amSplitCustom").classList.remove("active");
@@ -507,7 +588,6 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("amCustomSplitList").classList.remove("hidden");
     });
 
-    // Toggle "Fresh start / Include in past total"
     document.getElementById("amShareNo").addEventListener("click", () => {
         document.getElementById("amShareNo").classList.add("active");
         document.getElementById("amShareYes").classList.remove("active");
@@ -518,10 +598,11 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("amShareNo").classList.remove("active");
     });
 
-    // Add Member form submit
     document.getElementById("addMemberForm").addEventListener("submit", async e => {
         e.preventDefault();
-        const group      = getActiveGroup();
+        const group = getActiveGroup();
+        if (!group) return;
+
         const nameEl     = document.getElementById("amName");
         const nameErrEl  = document.getElementById("amNameError");
         const contribErr = document.getElementById("amContribError");
@@ -530,7 +611,6 @@ document.addEventListener("DOMContentLoaded", () => {
         nameErrEl.textContent  = "";
         contribErr.textContent = "";
 
-        // Validate name
         if (!name) { nameErrEl.textContent = "Please enter a name."; return; }
         if (group.members.map(m => m.toLowerCase()).includes(name.toLowerCase())) {
             nameErrEl.textContent = `"${name}" is already in this group.`;
@@ -540,28 +620,25 @@ document.addEventListener("DOMContentLoaded", () => {
         const hasPaid    = document.getElementById("amOptYes").classList.contains("active");
         const shareTotal = document.getElementById("amShareYes") &&
                            document.getElementById("amShareYes").classList.contains("active");
-        const existingMembers = [...group.members]; // snapshot before push
+        const existingMembers = [...group.members];
 
-        // ── 1. Add the member ──────────────────────────────────────────
         group.members.push(name);
 
-        // ── 2. Record their own contribution (if any) ──────────────────
         if (hasPaid) {
             const amt  = parseFloat(document.getElementById("amContribAmt").value);
-            const desc = document.getElementById("amContribDesc").value.trim() || `${name}'s contribution`;
+            const desc = document.getElementById("amContribDesc").value.trim() || `${name}'s payment`;
             const cat  = document.getElementById("amContribCat").value;
 
             if (!amt || amt <= 0) {
-                group.members.pop(); // undo add
-                contribErr.textContent = "Enter the amount they paid (must be > ₹0).";
+                group.members.pop();
+                contribErr.textContent = "Enter an amount greater than ₹0.";
                 return;
             }
 
-            // Determine split members
             const splitAll = document.getElementById("amSplitAll").classList.contains("active");
             let splitMembers;
             if (splitAll) {
-                splitMembers = [...group.members]; // everyone including new member
+                splitMembers = [...group.members];
             } else {
                 splitMembers = [...document.querySelectorAll(".am-split-check:checked")].map(cb => cb.value);
                 if (!splitMembers.includes(name)) splitMembers.push(name);
@@ -572,7 +649,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
 
-            // Equal split with penny correction
             const share  = parseFloat((amt / splitMembers.length).toFixed(2));
             let running  = 0;
             const splits = {};
@@ -590,20 +666,15 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         }
 
-        // ── 3. Retroactively split existing group total with new member ─
-        //   Math: each existing member fronted (newShare / n) for the new member.
-        //   We create one tiny expense per existing member so each gets credited
-        //   equally and the new member is debited their full fair share.
         if (shareTotal && existingMembers.length > 0) {
-            // Only count expenses that existed before this member joined
             const totalSpent = group.expenses
                 .filter(ex => ex.payer !== name)
                 .reduce((s, ex) => s + parseFloat(ex.amount || 0), 0);
 
             if (totalSpent > 0) {
                 const n              = existingMembers.length;
-                const newMemberShare = totalSpent / (n + 1); // new member's fair share
-                const perMemberAmt   = newMemberShare / n;   // each existing member recoups this
+                const newMemberShare = totalSpent / (n + 1);
+                const perMemberAmt   = newMemberShare / n;
                 const today          = new Date().toISOString().split("T")[0];
                 let distributed      = 0;
 
@@ -618,11 +689,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
                     group.expenses.push({
                         id:       `exp_share_${Date.now()}_${idx}`,
-                        title:    `${name} joins — group share`,
+                        title:    `${name} joined — past share`,
                         amount:   thisAmt,
                         category: "Other",
-                        payer:    m,                    // existing member is credited
-                        splits:   { [name]: thisAmt }, // new member owes it back
+                        payer:    m,
+                        splits:   { [name]: thisAmt },
                         date:     today
                     });
                 });
@@ -634,22 +705,37 @@ document.addEventListener("DOMContentLoaded", () => {
         await refreshUI().catch(console.error);
     });
 
-    // FAB — open expense modal
-    document.getElementById("fabAddExpense").addEventListener("click", () => {
+    function openExpenseModal() {
+        if (typeof closeSidebar === "function") closeSidebar();
+        const group = getActiveGroup();
+        if (!group) {
+            showToast("Create a group before adding expenses.", "New group", openNewGroupModal);
+            return;
+        }
+        if (group.members.length === 0) {
+            showToast("Add a member first to log an expense.", "+ Add member", () => {
+                document.getElementById("btnAddMember").click();
+            });
+            return;
+        }
         document.getElementById("expenseForm").reset();
         document.getElementById("splitValidationMsg").textContent = "";
+        document.getElementById("expPayerError").textContent = "";
+        document.getElementById("quickAddMemberRow").classList.add("hidden");
+        document.getElementById("quickAddMemberInput").value = "";
         renderSplitInputs();
         document.getElementById("expenseModal").classList.remove("hidden");
-    });
+        setTimeout(() => document.getElementById("expTitle").focus(), 100);
+    }
 
-    // Close any modal via close-modal buttons
+    document.getElementById("fabAddExpense").addEventListener("click", openExpenseModal);
+
     document.querySelectorAll(".close-modal").forEach(btn => {
         btn.addEventListener("click", () => {
             document.getElementById(btn.dataset.target).classList.add("hidden");
         });
     });
 
-    // Close modal on backdrop click
     document.querySelectorAll(".modal").forEach(modal => {
         modal.addEventListener("click", e => {
             if (e.target === modal) modal.classList.add("hidden");
@@ -660,22 +746,85 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("filterPayer").addEventListener("change", renderExpenses);
     document.getElementById("filterCategory").addEventListener("change", renderExpenses);
 
-    // Expense form submit
+    document.getElementById("expPayer").addEventListener("change", e => {
+        const quickRow = document.getElementById("quickAddMemberRow");
+        if (e.target.value === "__add_new__") {
+            quickRow.classList.remove("hidden");
+            document.getElementById("quickAddMemberInput").focus();
+        } else {
+            quickRow.classList.add("hidden");
+        }
+    });
+
+    function commitQuickAddMember() {
+        const input  = document.getElementById("quickAddMemberInput");
+        const errEl  = document.getElementById("expPayerError");
+        const name   = input.value.trim();
+        errEl.textContent = "";
+
+        if (!name) { errEl.textContent = "Enter a name."; return; }
+
+        const group = getActiveGroup();
+        if (!group) return;
+
+        if (group.members.map(m => m.toLowerCase()).includes(name.toLowerCase())) {
+            errEl.textContent = `"${name}" is already in this group.`;
+            return;
+        }
+
+        group.members.push(name);
+        saveState();
+        renderSelectors();
+        renderSplitInputs();
+
+        document.getElementById("expPayer").value = name;
+        document.getElementById("quickAddMemberRow").classList.add("hidden");
+        input.value = "";
+    }
+
+    document.getElementById("quickAddMemberConfirm").addEventListener("click", commitQuickAddMember);
+    document.getElementById("quickAddMemberInput").addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); commitQuickAddMember(); }
+        if (e.key === "Escape") {
+            document.getElementById("quickAddMemberRow").classList.add("hidden");
+            document.getElementById("expPayer").value = document.getElementById("expPayer").options[0]?.value || "";
+        }
+    });
+
     document.getElementById("expenseForm").addEventListener("submit", e => {
         e.preventDefault();
-        const title    = document.getElementById("expTitle").value.trim();
-        const amount   = parseFloat(document.getElementById("expAmount").value);
-        const category = document.getElementById("expCategory").value;
-        const payer    = document.getElementById("expPayer").value;
-        const splitType = document.getElementById("splitType").value;
-        const errEl    = document.getElementById("splitValidationMsg");
 
-        errEl.textContent = "";
+        const title     = document.getElementById("expTitle").value.trim();
+        const amount    = parseFloat(document.getElementById("expAmount").value);
+        const category  = document.getElementById("expCategory").value;
+        const payer     = document.getElementById("expPayer").value;
+        const splitType = document.getElementById("splitType").value;
+        const errEl     = document.getElementById("splitValidationMsg");
+        const payerErr  = document.getElementById("expPayerError");
+
+        errEl.textContent    = "";
+        payerErr.textContent = "";
+
+        if (!title) {
+            errEl.textContent = "Please enter a description.";
+            document.getElementById("expTitle").focus();
+            return;
+        }
+        if (!amount || amount <= 0 || isNaN(amount)) {
+            errEl.textContent = "Enter an amount greater than ₹0.";
+            document.getElementById("expAmount").focus();
+            return;
+        }
+        if (!payer || payer === "__add_new__") {
+            payerErr.textContent = "Please select who paid.";
+            return;
+        }
+
         let splits = {};
 
         if (splitType === "equal") {
             const checked = [...document.querySelectorAll(".split-check:checked")].map(el => el.value);
-            if (checked.length === 0) { errEl.textContent = "Select at least one member."; return; }
+            if (checked.length === 0) { errEl.textContent = "Select at least one member to split with."; return; }
             const share = parseFloat((amount / checked.length).toFixed(2));
             let running = 0;
             checked.forEach((m, idx) => {
@@ -693,6 +842,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (val > 0) splits[inp.dataset.member] = val;
                 sum += val;
             });
+            if (Object.keys(splits).length === 0) { errEl.textContent = "Enter at least one amount."; return; }
             if (Math.abs(sum - amount) > 0.05) {
                 errEl.textContent = `Amounts (₹${sum.toFixed(2)}) must equal total (₹${amount.toFixed(2)}).`;
                 return;
@@ -704,6 +854,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (pct > 0) splits[inp.dataset.member] = parseFloat(((pct / 100) * amount).toFixed(2));
                 pctSum += pct;
             });
+            if (Object.keys(splits).length === 0) { errEl.textContent = "Enter at least one percentage."; return; }
             if (Math.abs(pctSum - 100) > 0.1) {
                 errEl.textContent = `Percentages (${pctSum.toFixed(1)}%) must add up to 100%.`;
                 return;
@@ -711,6 +862,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const group = getActiveGroup();
+        if (!group) return;
+
         group.expenses.push({
             id: "exp_" + Date.now(),
             title, amount, category, payer, splits,
@@ -722,9 +875,12 @@ document.addEventListener("DOMContentLoaded", () => {
         refreshUI().catch(console.error);
     });
 
-    // Export CSV
     document.getElementById("btnExportCSV").addEventListener("click", async () => {
         const group = getActiveGroup();
+        if (!group || group.expenses.length === 0) {
+            showToast("No expenses to export yet.");
+            return;
+        }
         const res = await fetch("/api/export/csv", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -739,25 +895,25 @@ document.addEventListener("DOMContentLoaded", () => {
         window.URL.revokeObjectURL(url);
     });
 
-    // ── Fresh Start / Reset ──────────────────────────────────────────
     let pendingResetAction = null;
 
     const RESET_OPTS = {
         expenses: {
-            label: "🧹 Clear Expenses Only",
-            msg:   "This will permanently delete all expenses and settlements for this group. Members will stay. Are you sure?"
+            msg: "Delete all expenses and settlements in this group? Members will stay."
         },
         group: {
-            label: "🗂️ Reset This Group",
-            msg:   "This will remove ALL members, expenses and settlements from this group. The group name will stay. Are you sure?"
+            msg: "Remove all members, expenses, and settlements from this group?"
         },
         all: {
-            label: "💣 Wipe Everything",
-            msg:   "This will permanently delete ALL groups and ALL data across the entire app. The app will reset to day one. Are you absolutely sure?"
+            msg: "Delete all groups and saved data? This cannot be undone."
         }
     };
 
     function openResetModal() {
+        if (typeof closeSidebar === "function") closeSidebar();
+        const hasGroup = Boolean(getActiveGroup());
+        document.getElementById("resetOptExpenses").disabled = !hasGroup;
+        document.getElementById("resetOptGroup").disabled = !hasGroup;
         pendingResetAction = null;
         document.getElementById("resetConfirmStep").classList.add("hidden");
         document.getElementById("resetModal").classList.remove("hidden");
@@ -768,7 +924,6 @@ document.addEventListener("DOMContentLoaded", () => {
         const cfg = RESET_OPTS[action];
         document.getElementById("resetConfirmMsg").textContent = cfg.msg;
         document.getElementById("resetConfirmStep").classList.remove("hidden");
-        // Scroll to confirm box
         document.getElementById("resetConfirmStep").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
@@ -776,27 +931,20 @@ document.addEventListener("DOMContentLoaded", () => {
         const group = getActiveGroup();
         switch (pendingResetAction) {
             case "expenses":
-                group.expenses = [];
-                group.settled  = [];
+                if (group) {
+                    group.expenses = [];
+                    group.settled  = [];
+                }
                 break;
             case "group":
-                group.members  = [];
-                group.expenses = [];
-                group.settled  = [];
+                if (group) {
+                    group.members  = [];
+                    group.expenses = [];
+                    group.settled  = [];
+                }
                 break;
             case "all":
-                // Full wipe — reset to factory default
-                appState = {
-                    activeGroupId: "default",
-                    groups: {
-                        default: {
-                            name: "✈️ Goa Trip",
-                            members: ["Aarav", "Riya", "Kabir"],
-                            expenses: [],
-                            settled: []
-                        }
-                    }
-                };
+                appState = { activeGroupId: null, groups: {} };
                 break;
         }
         saveState();
@@ -805,7 +953,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     document.getElementById("btnReset").addEventListener("click", openResetModal);
-
     document.getElementById("resetOptExpenses").addEventListener("click", () => showResetConfirm("expenses"));
     document.getElementById("resetOptGroup").addEventListener("click",    () => showResetConfirm("group"));
     document.getElementById("resetOptAll").addEventListener("click",      () => showResetConfirm("all"));
@@ -816,5 +963,4 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     document.getElementById("resetConfirmBtn").addEventListener("click", executeReset);
-    // ── end Reset ────────────────────────────────────────────────────
 });
