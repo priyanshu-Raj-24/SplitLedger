@@ -1,182 +1,186 @@
-# 💸 SplitLedger
+# SplitLedger
 
-> **A smart group expense splitter and settlement tracker — built with Flask & vanilla JavaScript.**
+> **A group expense tracker and settlement calculator built with Flask and vanilla JavaScript.**
 
-SplitLedger helps friend groups, roommates, and travel squads track shared expenses and settle up with the fewest possible transfers. No sign-up required. All data stored locally in the browser.
+SplitLedger helps friend groups, roommates, and travel companions log shared expenses, view live balances, and settle up with the fewest possible transfers. No sign-up or database required — all group data is stored locally in your browser.
 
 ---
 
-## ✨ Features
+## Features
 
 | Feature | Description |
 |---|---|
-| 🏠 **Multiple Groups** | Create unlimited groups (trips, flat, office, etc.) with custom icons |
-| ➕ **Add Expenses** | Log expenses with equal, exact, or percentage splits |
-| 👤 **Member Management** | Add members mid-trip, record their past contributions, share group history |
-| ⚡ **Smart Settlement** | Minimum-transfer algorithm — settles everyone with fewest payments |
-| ✅ **Mark as Paid** | One tap to mark a settlement done; member leaves the balance list |
-| 🗑️ **Delete Members** | Remove settled or inactive members cleanly |
-| 📥 **Export CSV** | Download full expense log as a spreadsheet |
-| 🖨️ **Print View** | Clean print layout with no UI clutter |
-| 🔄 **Reset Options** | Clear expenses only / reset group / wipe everything |
-| 📱 **Mobile Ready** | Works on phone over local Wi-Fi; responsive sidebar layout |
+| **Multiple Groups** | Create separate groups with an optional icon and manage them from the sidebar |
+| **Empty-State Start** | Starts clean with no pre-filled sample trip or dummy members |
+| **Flexible Splits** | Log expenses with equal, exact (`₹`), or percentage (`%`) splits |
+| **Member Management** | Add members upfront, mid-expense via the payer dropdown, or retroactively split past expenses |
+| **One-Tap WhatsApp Share** | Optional WhatsApp number when creating a group opens a pre-filled `wa.me` message in one tap |
+| **Minimum-Transfer Settlement** | Computes net balances and simplifies debts into the minimum number of payments |
+| **Mark Paid** | Record completed settlements directly from the **Settle up** panel or popup |
+| **Section Popups** | Click **Expenses**, **Settle up**, or **Members** in the sidebar to inspect and act in a focused modal |
+| **Excel Export (`.xlsx`)** | Generates a styled native `.xlsx` workbook with branding, website URL, expenses, total `SUM` formula, member balances, and settle-up plan |
+| **Light & Dark Themes** | Warm paper light mode and charcoal dark mode with saved preference |
+| **Mobile Ready** | Slide-over navigation drawer, bottom-sheet modals, touch-friendly controls, and local Wi-Fi access |
+| **Print & Reset** | Print-friendly summary view plus options to clear expenses, reset the active group, or wipe all data |
 
 ---
 
-## 🖥️ Screenshots
-
-> Desktop — Sidebar layout with activity table and settle-up panel
+## Layout Overview
 
 ```
-┌──────────────┬────────────────────────────────────────┐
-│   SIDEBAR    │  Goa Trip, Nov 2026    •  4 members    │
-│              │                              + Add Exp  │
-│  ▣ Overview  │  [₹30,400 Spent] [4 Members] [3 Due]  │
-│  ≡ Expenses  │                                         │
-│  ⇄ Settle   │  ACTIVITY              │  SETTLE UP     │
-│  ◎ Members  │  Hotel  Aarav  ₹8,000  │  Isha → Aarav  │
-│  ↓ Export   │  Dinner Meera  ₹2,400  │  Rohan → Aarav │
-│              │  Fuel  Rohan  ₹1,200  │                 │
-│  Your groups │                         │                 │
-│  • Goa Trip  │  WHO'S IN & BALANCES               │
-│  + New group │  [Aarav +₹X] [Meera -₹X] [Rohan -₹X]  │
-└──────────────┴────────────────────────────────────────┘
+┌──────────────┬────────────────────────────────────────────────┐
+│ SplitLedger  │  Dinner with Friends           [+ Add Expense] │
+│              │  3 members                                     │
+│ ▣ Overview   │                                                │
+│ ≡ Expenses   │  [Total spent]  [Group Members]  [Status]      │
+│ ⇄ Settle up  │                                                │
+│ ◎ Members    │  Expenses (Who paid what)  │ Settle up         │
+│ ↓ Export     │  • Pizza & Drinks   ₹300   │ Priyanshu owes    │
+│              │  • Cab Ride         ₹198   │ Rohit  ₹166.00    │
+│ + Add member │                            │      [Mark Paid]  │
+│ ⎙ Print      │                                                │
+│              │  Balances                                      │
+│ GROUPS       │  • Priyanshu               -₹166.00            │
+│ • Dinner     │  • Rohit                   +₹100.00            │
+│ + New group  │  • Abhijeet                +₹66.00             │
+└──────────────┴────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 |---|---|
 | **Backend** | Python 3 · Flask 3.0 |
-| **Frontend** | Vanilla JavaScript (ES6+) · No frameworks |
-| **Styling** | Custom CSS · Inter font · Mobile-first |
-| **Storage** | Browser `localStorage` (no database needed) |
-| **Server** | Gunicorn (production) |
-| **Hosting** | Render.com (free tier) |
+| **Excel Export** | Pure Python standard library OOXML `.xlsx` generator (`zipfile` + XML) |
+| **Frontend** | Vanilla JavaScript (ES6+) · Inter font |
+| **Storage** | Browser `localStorage` |
+| **Production Server** | Gunicorn (`gunicorn app:app`) |
 
 ---
 
-## 🚀 Run Locally
+## Run Locally
 
 ### Prerequisites
 - Python 3.9 or higher
-- pip
+- `pip`
 
 ### Steps
 
 ```bash
-# 1. Clone the repo
+# 1. Clone the repository
 git clone https://github.com/YOUR_NAME/SplitLedger.git
 cd SplitLedger
 
 # 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Run the app
+# 3. Start the server
 python app.py
 ```
 
 Open **http://localhost:5000** in your browser.
 
-**To access from your phone** (same Wi-Fi):
-```
+**Access from a mobile device on the same Wi-Fi:**
+```text
 http://YOUR_PC_IP:5000
 ```
-*(Find your IP with `ipconfig` on Windows → look for IPv4 Address)*
+*(Run `ipconfig` on Windows or `ifconfig` / `ip addr` on macOS/Linux to find your local IPv4 address.)*
+
+> **Note on local HTTP downloads:** When testing over a local `http://192.168.x.x:5000` address, Chrome may show an *"Insecure download blocked"* prompt on `.xlsx` downloads—click **Keep** locally. Once deployed over `https://`, files download without warning.
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
-```
+```text
 SplitLedger/
-├── app.py                        # Flask app — settlement engine + REST APIs
-├── requirements.txt              # Flask + Gunicorn
-├── Procfile                      # Render/Heroku: gunicorn app:app
+├── app.py                        # Flask routes, debt-simplification engine, and .xlsx builder
+├── requirements.txt              # Flask and Gunicorn dependencies
+├── README.md
 ├── .gitignore
 └── static/
     ├── css/
-    │   └── style.css             # Full design system (1400+ lines)
+    │   └── style.css             # Light/dark themes, responsive layout, drawer, and bottom sheets
     ├── js/
-    │   └── app.js                # All frontend logic (721 lines)
+    │   └── app.js                # State management, split validation, WhatsApp & Excel export
     └── templates/
-        └── index.html            # Dashboard HTML (sidebar + 4 modals)
+        └── index.html            # Main dashboard, modals, and section popup bridge
 ```
 
 ---
 
-## ⚙️ API Endpoints
+## API Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/` | Serves the main dashboard |
-| `POST` | `/api/settle` | Runs the settlement engine — returns balances & transfers |
-| `POST` | `/api/export/csv` | Returns expense data as a downloadable CSV file |
+| `POST` | `/api/settle` | Computes net balances, total spend, and minimum settlement transfers |
+| `POST` | `/api/export/excel` | Generates and returns a formatted `.xlsx` workbook (also aliased at `/api/export/csv`) |
 
-### `/api/settle` — Request body
+### `POST /api/settle`
+
+**Request body:**
 ```json
 {
-  "members":  ["Aarav", "Meera", "Rohan"],
-  "expenses": [{ "payer": "Aarav", "amount": 8000, "splits": {"Meera": 4000, "Rohan": 4000} }],
-  "settled":  []
+  "members": ["Rohit", "Abhijeet", "Priyanshu"],
+  "expenses": [
+    {
+      "payer": "Rohit",
+      "amount": 300,
+      "splits": { "Rohit": 100, "Abhijeet": 100, "Priyanshu": 100 }
+    }
+  ],
+  "settled": []
 }
 ```
 
-### `/api/settle` — Response
+**Response:**
 ```json
 {
-  "total_spend": 8000.0,
-  "balances": { "Aarav": 4000.0, "Meera": -4000.0, "Rohan": 0.0 },
-  "transfers": [{ "from": "Meera", "to": "Aarav", "amount": 4000.0 }]
+  "total_spend": 300.0,
+  "balances": { "Rohit": 200.0, "Abhijeet": -100.0, "Priyanshu": -100.0 },
+  "transfers": [
+    { "from": "Abhijeet", "to": "Rohit", "amount": 100.0 },
+    { "from": "Priyanshu", "to": "Rohit", "amount": 100.0 }
+  ]
 }
 ```
 
 ---
 
-## 🧮 How the Settlement Engine Works
+## How the Settlement Engine Works
 
-The backend uses a **greedy minimum-transfer algorithm**:
+`simplify_debts()` in `app.py` minimizes the number of transfers:
 
-1. Calculate each member's **net balance** (total paid − total owed)
-2. Split members into **creditors** (positive balance) and **debtors** (negative)
-3. Repeatedly match the **largest debtor** with the **largest creditor**
-4. Each match produces one transfer — this minimises total number of payments
-
-This is the same algorithm used by Splitwise and similar apps.
+1. Computes each member's net balance (`total paid - total share`, adjusted for any payments already marked paid).
+2. Separates positive balances (**creditors**) and negative balances (**debtors**).
+3. Repeatedly matches the largest debtor with the largest creditor for `min(debt, credit)` until all balances reach zero.
 
 ---
 
-## 🌐 Deploy to Render (Free)
+## Deploy to Render
 
-1. Push this repo to GitHub
-2. Go to [render.com](https://render.com) → **New Web Service**
-3. Connect your GitHub repo
-4. Set:
+1. Push the repository to GitHub.
+2. On [render.com](https://render.com), choose **New Web Service** and connect the repository.
+3. Configure:
    - **Build Command:** `pip install -r requirements.txt`
    - **Start Command:** `gunicorn app:app`
-   - **Instance Type:** Free
-5. Click **Deploy** — live in ~3 minutes!
+4. Deploy — Render supplies `PORT` automatically and serves the app over HTTPS.
 
 ---
 
-## 📝 How to Use
+## How to Use
 
-1. **Create a group** — click `New Group`, add a name, pick an icon, add members
-2. **Log expenses** — click `＋ Add Expense`, fill in amount, who paid, how to split
-3. **Settle up** — the app calculates who pays whom with minimum transfers
-4. **Mark paid** — click `✓ Done` on a settlement row to mark it complete
-5. **Export** — click `Export CSV` to download the full expense log
-
----
-
-## 👨‍💻 Author
-
-Built using **Flask**, **vanilla JavaScript**, and **HTML**
+1. **Create a group** — click **Create a group** (or **+ New group**), enter a name, optionally add members and a WhatsApp number, then submit.
+2. **Add expenses** — click **+ Add Expense**, enter the description, amount, category, payer (or add a new member inline), and split mode.
+3. **Review or settle up** — view **Expenses**, **Settle up with Friends**, and **Balances** on the overview or open each in a focused popup from the sidebar.
+4. **Mark Paid** — click **Mark Paid** on any suggested transfer once settled.
+5. **Export Excel** — click **Export Excel** in the sidebar to download the formatted `.xlsx` report.
 
 ---
 
-## 📄 License
+## License
 
 MIT License — free to use, modify, and share.
