@@ -983,6 +983,30 @@ body {
     -webkit-overflow-scrolling: touch;
 }
 
+.sheet-wide {
+    max-width: 580px;
+}
+
+.popup-moved-panel {
+    border: none;
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
+}
+.popup-moved-panel .panel-title-group { display: none; }
+.popup-moved-panel:not(:has(.filter-bar)) .panel-header { display: none; }
+
+.section-popup-empty {
+    text-align: center;
+    padding: 16px 8px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    font-size: 13.5px;
+    color: var(--muted);
+}
+
 .sheet-handle {
     width: 36px;
     height: 4px;

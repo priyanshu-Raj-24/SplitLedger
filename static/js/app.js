@@ -905,18 +905,38 @@ document.addEventListener("DOMContentLoaded", () => {
             showToast("No expenses to export yet.");
             return;
         }
-        const res = await fetch("/api/export/csv", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ group_name: group.name, expenses: group.expenses })
-        });
-        const blob = await res.blob();
-        const url  = window.URL.createObjectURL(blob);
-        const a    = document.createElement("a");
-        a.href = url;
-        a.download = `${group.name.replace(/\s+/g, "_")}_expenses.csv`;
-        a.click();
-        window.URL.revokeObjectURL(url);
+        try {
+            const res = await fetch("/api/export/excel", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    group_name: group.name,
+                    members:    group.members,
+                    expenses:   group.expenses,
+                    settled:    group.settled,
+                    site_url:   window.location.origin
+                })
+            });
+            if (!res.ok) {
+                const msg = res.status === 404
+                    ? "Server update needed — restart python app.py."
+                    : `Could not export Excel file (${res.status}).`;
+                showToast(msg);
+                return;
+            }
+            const blob = await res.blob();
+            const url  = window.URL.createObjectURL(blob);
+            const a    = document.createElement("a");
+            a.href = url;
+            a.download = `${group.name.replace(/\s+/g, "_")}_SplitLedger.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => window.URL.revokeObjectURL(url), 1500);
+        } catch (err) {
+            console.error("Excel export error:", err);
+            showToast("Could not export Excel file.");
+        }
     });
 
     let pendingResetAction = null;

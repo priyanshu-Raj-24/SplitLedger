@@ -29,25 +29,25 @@
 
     <div class="sidebar-scroll">
         <nav class="sidebar-nav" aria-label="Sections">
-            <a href="#" class="nav-item nav-item-active" onclick="closeSidebarOnMobile()" aria-current="page">
+            <a href="#" id="navOverview" class="nav-item nav-item-active" onclick="closeSidebarOnMobile()" aria-current="page">
                 <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
                 <span>Overview</span>
             </a>
-            <a href="#activity-panel" class="nav-item" onclick="closeSidebarOnMobile()">
+            <a href="#activity-panel" class="nav-item" data-popup-panel="activity-panel" data-popup-title="Expenses" onclick="closeSidebarOnMobile()">
                 <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
                 <span>Expenses</span>
             </a>
-            <a href="#settle-panel" class="nav-item" onclick="closeSidebarOnMobile()">
+            <a href="#settle-panel" class="nav-item" data-popup-panel="settle-panel" data-popup-title="Settle up with Friends" onclick="closeSidebarOnMobile()">
                 <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>
                 <span>Settle up</span>
             </a>
-            <a href="#members-panel" class="nav-item" onclick="closeSidebarOnMobile()">
+            <a href="#members-panel" class="nav-item" data-popup-panel="members-panel" data-popup-title="Members" onclick="closeSidebarOnMobile()">
                 <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 <span>Members</span>
             </a>
-            <button id="btnExportCSV" class="nav-item" title="Export group expenses as CSV" onclick="closeSidebarOnMobile()">
+            <button id="btnExportCSV" class="nav-item" title="Export group report as Excel (.xlsx)" onclick="closeSidebarOnMobile()">
                 <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Export CSV</span>
+                <span>Export Excel</span>
             </button>
         </nav>
 
@@ -498,6 +498,20 @@
     </div>
 </div>
 
+<!-- modal: section popup for Expenses, Settle up, and Members -->
+<div id="sectionPopupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sectionPopupTitle">
+    <div class="sheet sheet-wide">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-header">
+            <h3 id="sectionPopupTitle" class="sheet-title">Details</h3>
+            <button id="sectionPopupClose" class="close-btn" aria-label="Close">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+        </div>
+        <div id="sectionPopupBody"></div>
+    </div>
+</div>
+
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 
 <script>
@@ -705,6 +719,105 @@
             applyTheme(current === 'dark' ? 'light' : 'dark');
         });
     }
+
+    // show Expenses, Settle up, or Members inside a live popup modal
+    var popupModal = document.getElementById('sectionPopupModal');
+    var popupTitle = document.getElementById('sectionPopupTitle');
+    var popupBody  = document.getElementById('sectionPopupBody');
+    var popupClose = document.getElementById('sectionPopupClose');
+    var navOverview = document.getElementById('navOverview');
+    var navTriggers = document.querySelectorAll('[data-popup-panel]');
+    var dashContent = document.getElementById('dashboardContent');
+
+    var activePanel = null;
+    var placeholder = document.createComment('section-popup-slot');
+
+    function setActiveNav(el) {
+        if (navOverview) navOverview.classList.remove('nav-item-active');
+        navTriggers.forEach(function (n) { n.classList.remove('nav-item-active'); });
+        if (el) el.classList.add('nav-item-active');
+    }
+
+    function restoreMovedPanel() {
+        if (activePanel && placeholder.parentNode) {
+            activePanel.classList.remove('popup-moved-panel');
+            placeholder.parentNode.replaceChild(activePanel, placeholder);
+            activePanel = null;
+        }
+        if (popupBody) popupBody.innerHTML = '';
+        setActiveNav(navOverview);
+    }
+
+    function closeSectionPopup() {
+        if (popupModal) popupModal.classList.add('hidden');
+        restoreMovedPanel();
+    }
+
+    navTriggers.forEach(function (link) {
+        link.addEventListener('click', function (e) {
+            e.preventDefault();
+            restoreMovedPanel();
+            if (!popupModal || !popupBody) return;
+
+            var panelId = link.getAttribute('data-popup-panel');
+            var title   = link.getAttribute('data-popup-title') || 'Details';
+            if (popupTitle) popupTitle.textContent = title;
+
+            var hasGroup = dashContent && !dashContent.classList.contains('hidden');
+            var panel = document.getElementById(panelId);
+
+            if (!hasGroup || !panel || !panel.parentNode) {
+                popupBody.innerHTML =
+                    '<div class="section-popup-empty">' +
+                    '<p>No group selected yet. Create a group first.</p>' +
+                    '<button type="button" class="btn-primary-header" id="popupCreateGroupBtn">Create a group</button>' +
+                    '</div>';
+                var createBtn = document.getElementById('popupCreateGroupBtn');
+                if (createBtn && btnNewGroup) {
+                    createBtn.addEventListener('click', function () {
+                        closeSectionPopup();
+                        btnNewGroup.click();
+                    });
+                }
+            } else {
+                // move live panel into popup so all filters and buttons stay interactive
+                panel.parentNode.replaceChild(placeholder, panel);
+                panel.classList.add('popup-moved-panel');
+                popupBody.appendChild(panel);
+                activePanel = panel;
+            }
+
+            setActiveNav(link);
+            popupModal.classList.remove('hidden');
+        });
+    });
+
+    if (navOverview) {
+        navOverview.addEventListener('click', function (e) {
+            e.preventDefault();
+            closeSectionPopup();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+    }
+
+    if (popupClose) {
+        popupClose.addEventListener('click', closeSectionPopup);
+    }
+
+    // restore moved panel even if closed via backdrop click or Escape
+    if (popupModal) {
+        new MutationObserver(function () {
+            if (popupModal.classList.contains('hidden') && activePanel) {
+                restoreMovedPanel();
+            }
+        }).observe(popupModal, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && popupModal && !popupModal.classList.contains('hidden')) {
+            closeSectionPopup();
+        }
+    });
 })();
 </script>
 
