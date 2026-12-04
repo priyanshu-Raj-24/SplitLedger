@@ -473,6 +473,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const errEl   = document.getElementById("ngMembersError");
         const rawName = document.getElementById("ngGroupName").value.trim();
         const emoji   = document.querySelector(".emoji-tile.active")?.dataset.emoji || "";
+        const rawWa   = document.getElementById("ngWhatsappNumber").value.trim();
 
         // also commit any unsubmitted text sitting in the member input
         const pendingMember = document.getElementById("ngMemberInput").value.trim();
@@ -485,19 +486,53 @@ document.addEventListener("DOMContentLoaded", () => {
             document.getElementById("ngGroupName").focus();
             return;
         }
+
+        // normalize WhatsApp number if provided (digits only; default 91 for 10-digit Indian mobile numbers)
+        let waDigits = "";
+        if (rawWa) {
+            waDigits = rawWa.replace(/\D/g, "");
+            if (waDigits.length === 10 && /^[6-9]/.test(waDigits)) {
+                waDigits = "91" + waDigits;
+            }
+            if (waDigits.length < 10 || waDigits.length > 15) {
+                errEl.textContent = "Enter a valid WhatsApp number with country code.";
+                document.getElementById("ngWhatsappNumber").focus();
+                return;
+            }
+        }
         errEl.textContent = "";
 
+        const groupName = emoji ? `${emoji} ${rawName}` : rawName;
         const id = "grp_" + Date.now();
         appState.groups[id] = {
-            name: emoji ? `${emoji} ${rawName}` : rawName,
+            name: groupName,
             members: [...ngMembers],
             expenses: [],
-            settled: []
+            settled: [],
+            ...(waDigits ? { whatsapp: waDigits } : {})
         };
         appState.activeGroupId = id;
+        const membersCopy = [...ngMembers];
         ngMembers = [];
         saveState();
         document.getElementById("newGroupModal").classList.add("hidden");
+
+        // open pre-filled WhatsApp chat synchronously to preserve user gesture
+        if (waDigits) {
+            const lines = [
+                `SplitLedger group created: ${groupName}`,
+                membersCopy.length ? `Members: ${membersCopy.join(", ")}` : null,
+                `Link: ${window.location.href}`
+            ].filter(Boolean);
+            const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(lines.join("\n"))}`;
+            const popup = window.open(waUrl, "_blank", "noopener");
+            if (!popup) {
+                showToast("Group created. Open WhatsApp to send message.", "Open WhatsApp", () => {
+                    window.open(waUrl, "_blank", "noopener");
+                });
+            }
+        }
+
         await refreshUI().catch(console.error);
     });
 
