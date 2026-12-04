@@ -807,7 +807,7 @@
     // restore moved panel even if closed via backdrop click or Escape
     if (popupModal) {
         new MutationObserver(function () {
-            if (popupModal.classList.contains('hidden') && activePanel) {
+            if (popupModal.classList.contains('hidden')) {
                 restoreMovedPanel();
             }
         }).observe(popupModal, { attributes: true, attributeFilter: ['class'] });
